@@ -94,3 +94,9 @@ Short notes on choices that are not obvious from the code.
 - The Android app tells the page that it is on a television (`?tv=1`, from `UiModeManager`); in a browser it is guessed
   from the browser's name.
 - `npm run e2e` checks the built site, not the sources: it needs Chrome, so it is run by hand and not in CI.
+
+## Several tabs
+
+- There is one saved game for all tabs, and the last move made anywhere is what is saved. "Continue" reads it again when
+  pressed, and a finished game removes the save only if it is an earlier point of the same game (`continues` in
+  `record.ts`), so that a forgotten tab does not take away a newer game.

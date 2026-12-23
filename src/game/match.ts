@@ -94,6 +94,11 @@ export class Match {
     return this.phase === 'human' && !this.paused;
   }
 
+  /** Whose move is awaited, whether or not the game is paused; null during the draw and after the end. */
+  get turn(): { player: Player; human: boolean } | null {
+    return this.phase === 'human' || this.phase === 'bot' ? { player: this.state.turn, human: this.phase === 'human' } : null;
+  }
+
   get over(): boolean {
     return this.phase === 'over';
   }

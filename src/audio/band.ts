@@ -98,10 +98,15 @@ export class Band {
     this.start(this.strikeBuffer(voice, base), when, gain, pan, bus, Math.pow(2, (midi - base) / 12));
   }
 
-  effect(voice: Voice, e: Effect, when: number, pan: number, key: number, loud = 1): void {
-    for (const n of e.notes) this.note(voice, n.midi + key, when + n.at, n.gain * loud, pan, this.effects);
-    if (e.thud) this.start(this.buffer('thud', thud), when + e.thud.at, e.thud.gain * loud, pan, this.effects);
-    if (e.glitter) this.start(this.buffer('glitter', glitter), when + e.glitter.at, e.glitter.gain * loud * 0.6, pan, this.effects);
+  /** Returns the effect's own volume, to fade it out before its end. */
+  effect(voice: Voice, e: Effect, when: number, pan: number, key: number, loud = 1): AudioParam {
+    const all = this.ctx.createGain();
+    all.gain.value = loud;
+    all.connect(this.effects);
+    for (const n of e.notes) this.note(voice, n.midi + key, when + n.at, n.gain, pan, all);
+    if (e.thud) this.start(this.buffer('thud', thud), when + e.thud.at, e.thud.gain, pan, all);
+    if (e.glitter) this.start(this.buffer('glitter', glitter), when + e.glitter.at, e.glitter.gain * 0.6, pan, all);
+    return all.gain;
   }
 
   /** The chord in the background for two bars, swelling in and out over its neighbours. */

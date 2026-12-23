@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyMove, winner } from './engine.ts';
 import { BOTS } from './bots.ts';
-import { LEVELS, moveRng, openingState, parseRecord, replay, type GameRecord } from './record.ts';
+import { continues, LEVELS, moveRng, openingState, parseRecord, replay, type GameRecord } from './record.ts';
 
 function playOut(seed: number): GameRecord {
   const r: GameRecord = {
@@ -34,6 +34,16 @@ describe('game record', () => {
   it('survives being stored', () => {
     const r = playOut(7);
     expect(parseRecord(JSON.parse(JSON.stringify(r)))).toEqual(r);
+  });
+
+  it('knows a later point of the same game from another game', () => {
+    const r = playOut(7);
+    const earlier = { ...r, moves: r.moves.slice(0, 5) };
+    expect(continues(r, r)).toBe(true);
+    expect(continues(r, earlier)).toBe(true);
+    expect(continues(earlier, r)).toBe(false);
+    expect(continues(r, { ...earlier, seed: 8 })).toBe(false);
+    expect(continues(r, { ...earlier, moves: [...earlier.moves.slice(0, 4), (earlier.moves[4]! + 1) % 7] })).toBe(false);
   });
 
   it('refuses damaged records', () => {

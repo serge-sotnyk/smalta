@@ -25,6 +25,7 @@ export class Sound {
   private wanted = false; // a game is on, so music should play if it is not switched off
   private timer: ReturnType<typeof setInterval> | undefined;
   private nextBar = 0;
+  private fanfare: AudioParam | null = null;
   private lastMove = -Infinity;
   private lastTurn = -Infinity;
   private lastChosen = -Infinity;
@@ -71,7 +72,14 @@ export class Sound {
     this.tend();
   }
 
+  /** The end of the last game is not heard in the next one. */
+  private hush(): void {
+    if (this.ctx) this.fanfare?.setTargetAtTime(0, this.ctx.currentTime, 0.06);
+    this.fanfare = null;
+  }
+
   stopMusic(): void {
+    this.hush();
     this.wanted = false;
     this.level(0.5);
     this.tend();
@@ -112,10 +120,10 @@ export class Sound {
     write();
   }
 
-  private play(e: Effect, delay = 0, pan = 0, loud = 1): void {
+  private play(e: Effect, delay = 0, pan = 0, loud = 1): AudioParam | null {
     const { ctx, band } = this;
-    if (!ctx || !band || !this.effects.on || ctx.state === 'closed') return;
-    band.effect(this.voice, e, ctx.currentTime + 0.005 + delay, pan, this.composer.key, loud);
+    if (!ctx || !band || !this.effects.on || ctx.state === 'closed') return null;
+    return band.effect(this.voice, e, ctx.currentTime + 0.005 + delay, pan, this.composer.key, loud);
   }
 
   ui(kind: 'move' | 'press' | 'back'): void {
@@ -126,6 +134,9 @@ export class Sound {
   handle(e: MatchEvent, person: 0 | 1 | null): void {
     const now = performance.now();
     switch (e.type) {
+      case 'start':
+        this.hush();
+        break;
       case 'lot':
         this.play(lots());
         break;
@@ -156,7 +167,7 @@ export class Sound {
       }
       case 'end': {
         const result = e.outcome === 'draw' ? drawn() : person === null || e.outcome === person ? won() : lost();
-        this.play(result, 0.95);
+        this.fanfare = this.play(result, 0.95);
         // The music makes room for it and comes back.
         const { ctx, band } = this;
         if (ctx && band && this.wanted) {

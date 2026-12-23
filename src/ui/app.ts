@@ -2,7 +2,7 @@
 // and the wiring between the match, the skin, the HUD, sound and storage.
 
 import { legalColors, type Player } from '../core/engine.ts';
-import { COLOR_COUNTS, LEVELS, SIZES, type BotLevel, type GameRecord, type Side } from '../core/record.ts';
+import { COLOR_COUNTS, continues, LEVELS, SIZES, type BotLevel, type GameRecord, type Side } from '../core/record.ts';
 import { Actor, tonesOf } from '../actors/actor.ts';
 import { BOT_FIGURES, HUMAN_FIGURES, type FigureId } from '../actors/cast.ts';
 import { Sound } from '../audio/sound.ts';
@@ -10,8 +10,8 @@ import { boardAddress, parseAddress, randomSeed, type SharedBoard } from '../gam
 import { BotClient } from '../game/bot-client.ts';
 import { Match, TIMING, type MatchEvent } from '../game/match.ts';
 import { reachableGroup } from '../game/reach.ts';
-import { loadGame, loadSettings, MODES, saveGame, saveSettings, SKIN_IDS, VOLUMES, type Pace, type Settings } from '../game/storage.ts';
-import { applyUpdate, canInstall, fullscreenAvailable, install, startApp, television, toggleFullscreen, updateReady } from '../platform/app.ts';
+import { GAME_KEY, loadGame, loadSettings, MODES, saveGame, saveSettings, SKIN_IDS, VOLUMES, type Pace, type Settings } from '../game/storage.ts';
+import { applyUpdate, canInstall, fullscreenAvailable, install, packaged, PUBLIC_SITE, startApp, television, toggleFullscreen, updateReady } from '../platform/app.ts';
 import { SKINS } from '../skins/index.ts';
 import type { Skin } from '../skins/skin.ts';
 import type { View } from '../skins/view.ts';
@@ -174,8 +174,12 @@ export class App {
     if (!match) return;
     const people = match.record.sides.map((s) => s.kind === 'human');
     this.sound.handle(e, people[0] === people[1] ? null : people[0] ? 0 : 1);
-    if (e.type === 'start' || e.type === 'move') saveGame(match.record);
-    if (e.type === 'end') saveGame(null);
+    if ((e.type === 'start' || e.type === 'move') && match.outcome === null) saveGame(match.record);
+    if (e.type === 'end') {
+      // Another tab may have saved a game of its own meanwhile: that one stays.
+      const saved = loadGame();
+      if (saved && continues(match.record, saved)) saveGame(null);
+    }
     if (e.type === 'move') this.tapped = false;
     if (e.type === 'turn') {
       if (e.human) this.offerCursor(e.player);
@@ -216,7 +220,7 @@ export class App {
     this.stage.prepend(this.stage.lastElementChild!); // under the HUD
     this.view.resize(layout, this.dpr());
     if (!resume) return;
-    const turn = match.over || match.record.moves.length + (match.humanTurn ? 1 : 0) === 0 ? null : { player: match.state.turn, human: match.isHuman(match.state.turn) };
+    const { turn } = match;
     this.view.show(match.state, match.record.sides, turn);
     if (match.outcome !== null) this.view.handle({ type: 'end', outcome: match.outcome, state: match.state });
     this.hud.show(match.state, match.record, turn);
@@ -325,7 +329,7 @@ export class App {
     const levels = LEVELS.map((_, i) => ({ value: i as BotLevel, label: `${i + 1}. ${t.names[BOT_FIGURES[i as BotLevel]]}` }));
     const again = (label: string): void => this.render(label);
     const play = action(this.shared ? t.sharedBoard(this.shared.seed) : t.play, () => this.newGame(), 'primary play');
-    const resume = saved && saved.moves.length > 0 && action(t.resume, () => this.startMatch(saved), 'primary play');
+    const resume = saved && saved.moves.length > 0 && action(t.resume, () => this.startMatch(loadGame() ?? saved), 'primary play'); // it may have gone on in another tab
     (resume || play).dataset.default = '';
     if (resume) play.classList.remove('primary');
     const menu = h('div.menu', null,
@@ -411,7 +415,7 @@ export class App {
     const resume = action(t.resume, () => this.back(), 'primary');
     resume.dataset.default = '';
     const share = action(t.share, () => {
-      const url = boardAddress(location.href, { seed, n, colors });
+      const url = boardAddress(packaged ? PUBLIC_SITE : location.href, { seed, n, colors });
       void this.share(url).then((copied) => {
         if (copied) share.querySelector('.label')!.textContent = t.shared;
       });
@@ -456,6 +460,10 @@ export class App {
     }, true);
     addEventListener('pointerup', press, true);
     addEventListener('contextmenu', (e) => e.preventDefault());
+    // A game played in another tab changes what "Continue" means here.
+    addEventListener('storage', (e) => {
+      if (e.key === GAME_KEY && this.stack[this.stack.length - 1] === 'home') this.render(document.activeElement?.getAttribute('aria-label') ?? undefined);
+    });
     // A game of two bots waits for its viewer.
     document.addEventListener('visibilitychange', () => {
       const { match } = this;

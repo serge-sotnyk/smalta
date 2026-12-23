@@ -21,6 +21,9 @@ let waiting: ServiceWorker | null = null;
  */
 export const packaged = location.hostname === 'appassets.androidplatform.net';
 
+/** Where the game lives on the web: links shared from the Android app lead there. */
+export const PUBLIC_SITE = 'https://serge-sotnyk.github.io/smalta/';
+
 /** A television: the Android app says so in the address; browsers on TVs, in their name. */
 export const television =
   new URLSearchParams(location.search).get('tv') === '1' || /\b(TV|BRAVIA|AFT\w+|SMART-TV|SmartTV|Web0S|Tizen.+TV)\b/i.test(navigator.userAgent);
@@ -38,6 +41,12 @@ export function startApp(onChange: () => void): void {
     onChange();
   });
   if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
+  // The new version may have been switched to from another tab: nothing is waiting any more.
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!waiting) return;
+    waiting = null;
+    onChange();
+  });
 
   void navigator.serviceWorker
     .register(`${import.meta.env.BASE_URL}sw.js`)

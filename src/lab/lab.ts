@@ -58,7 +58,7 @@ export class Lab {
   private readonly t = TEXT[this.language];
   private readonly calm = matchMedia('(prefers-reduced-motion: reduce)');
   private readonly bar = h('div.lab-bar');
-  private readonly row = h('div.samples');
+  private readonly row = h('div.samples', { 'data-line': true });
   private readonly counter = h('span.counter', { 'aria-live': 'off' });
   private readonly track = h('div.track', null, h('i'));
   private toggle!: HTMLButtonElement;
@@ -89,7 +89,7 @@ export class Lab {
     this.calm.addEventListener('change', () => this.options());
     addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (navigate(this.bar, e.key)) e.preventDefault();
+      if (navigate(this.root, e.key)) e.preventDefault();
     });
     // Nobody watches a hidden page.
     document.addEventListener('visibilitychange', () => this.schedule());
@@ -171,7 +171,7 @@ export class Lab {
     const hud = new Hud(skin, STRINGS[this.language], { menu: nothing, again: nothing, same: nothing, home: nothing, pace: nothing, hold: nothing });
     const name = STRINGS[this.language].skins[skin.id];
     const link = h('a.pick', {
-      href: './', title: this.t.choose,
+      href: './', title: this.t.choose, 'data-nav': true,
       onclick: () => saveSettings({ ...loadSettings(), skin: skin.id }),
     }, name);
     const root = h('section.sample', { 'data-skin': skin.id, 'aria-label': name }, wall, stage, link);

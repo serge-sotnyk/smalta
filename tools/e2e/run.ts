@@ -23,9 +23,11 @@ interface Setup extends BrowserContextOptions {
 
 class Game {
   readonly problems: string[] = [];
+  /** Console messages that a scenario causes on purpose. */
+  expected = /registration blocked by Playwright/;
 
   constructor(readonly page: Page, private readonly name: string) {
-    page.on('console', (m) => ['error', 'warning'].includes(m.type()) && this.problems.push(`console: ${m.text()}`));
+    page.on('console', (m) => ['error', 'warning'].includes(m.type()) && !this.expected.test(m.text()) && this.problems.push(`console: ${m.text()}`));
     page.on('pageerror', (e) => this.problems.push(`error: ${e.stack ?? e.message}`));
     page.on('request', (r) => !/^(http:\/\/localhost|data:|blob:)/.test(r.url()) && this.problems.push(`foreign request: ${r.url()}`));
   }
@@ -98,6 +100,9 @@ class Game {
     for (const o of out) this.problems.push(`${where}: ${o}`);
   }
 }
+
+/** Whether the focus is on the pause button of a game between bots. */
+const onPause = (g: Game): Promise<boolean> => g.page.evaluate(() => document.activeElement?.matches('.transport button') ?? false);
 
 type Scenario = [name: string, setup: Setup, run: (g: Game, browser: Browser) => Promise<void>];
 
@@ -328,6 +333,70 @@ const scenarios: Scenario[] = [
     await g.page.waitForFunction(() => !!document.querySelector('.result')?.getClientRects().length, undefined, { timeout: 25000 });
     g.check((await g.state()).verdict.length > 5, 'no verdict');
     await g.shot('end');
+  }],
+
+  ['watch-remote', { viewport: { width: 1366, height: 768 }, settings: { ...quick, mode: 'watch', pace: 1 } }, async (g) => {
+    await g.keys('Enter');
+    await g.wait(2500);
+    // From the speed to the pause, with either pair of arrows.
+    for (const [away, back] of [['ArrowUp', 'ArrowDown'], ['ArrowLeft', 'ArrowRight']] as const) {
+      for (let i = 0; i < 6 && !(await onPause(g)); i++) await g.keys(away);
+      g.check(await onPause(g), `${away} does not reach the pause`);
+      for (let i = 0; i < 6 && (await onPause(g)); i++) await g.keys(back);
+      g.check(!(await onPause(g)), `${back} does not leave the pause`);
+    }
+    for (let i = 0; i < 6 && !(await onPause(g)); i++) await g.keys('ArrowUp');
+    await g.keys('Enter');
+    await g.wait(300);
+    const held = (await g.state()).score.join();
+    await g.wait(2000);
+    g.check((await g.state()).score.join() === held, 'the pause from the remote does not hold the bots');
+  }],
+
+  ['two-tabs', { viewport: { width: 1366, height: 768 }, settings: quick }, async (g) => {
+    const moves = (): Promise<number> => g.page.evaluate(() => (JSON.parse(localStorage.getItem('smalta.game') ?? '{"moves":[]}') as { moves: number[] }).moves.length);
+    const step = async (): Promise<void> => {
+      await g.turn();
+      await g.page.locator('.stone').nth(await hoverBest(g)).click();
+    };
+    await g.page.click('.button.play');
+    await step();
+    await g.turn();
+    // A second tab stays at the home screen while the game goes on in the first one.
+    const other = await g.page.context().newPage();
+    await other.goto(SITE);
+    await other.waitForSelector('.button:has-text("Продовжити")');
+    await g.page.bringToFront();
+    await step();
+    await g.turn();
+    const before = await moves();
+    await other.bringToFront();
+    await other.click('.button:has-text("Продовжити")');
+    await other.waitForFunction(() => !!document.querySelector('.palette')?.getClientRects().length);
+    g.check((await moves()) === before, `the second tab went back from ${before} moves to ${await moves()}`);
+    await other.close();
+  }],
+
+  ['no-fonts', { viewport: { width: 1366, height: 768 }, settings: quick, serviceWorkers: 'block' }, async (g) => {
+    g.expected = /404|blocked by Playwright/;
+    await g.page.route('**/*.woff2', (r) => r.fulfill({ status: 404, body: '' }));
+    await g.page.reload();
+    await g.page.waitForSelector('.button.play', { timeout: 5000 });
+  }],
+
+  ['lab-remote', { viewport: { width: 1366, height: 768 }, settings: quick }, async (g) => {
+    await g.page.goto(`${SITE}skins.html`);
+    await g.page.waitForSelector('.sample .actor');
+    const onPick = (): Promise<boolean> => g.page.evaluate(() => !!document.activeElement?.closest('.pick'));
+    for (let i = 0; i < 8 && !(await onPick()); i++) await g.keys('ArrowDown');
+    g.check(await onPick(), 'the arrows do not reach the choice of a skin');
+    await g.keys('ArrowRight');
+    g.check(await onPick(), 'the arrow leaves the row of skins');
+    const wanted = await g.page.evaluate(() => [...document.querySelectorAll('.pick')].indexOf(document.activeElement!.closest('.pick')!));
+    await g.keys('Enter');
+    await g.page.waitForSelector('.button.play', { timeout: 5000 });
+    const skin = await g.page.evaluate(() => (JSON.parse(localStorage.getItem('smalta.settings')!) as { skin: string }).skin);
+    g.check(skin === ['smalta', 'stitch', 'paper'][wanted], `chose skin ${wanted}, got "${skin}"`);
   }],
 
   ['offline', { viewport: { width: 1366, height: 768 }, settings: quick }, async (g) => {

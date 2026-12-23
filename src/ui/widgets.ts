@@ -5,7 +5,8 @@
 
 import { h } from './dom.ts';
 
-const adjusters = new WeakMap<HTMLElement, (dir: -1 | 1) => void>();
+/** Changes a control's value; false when it is at its end already. */
+const adjusters = new WeakMap<HTMLElement, (dir: -1 | 1) => boolean>();
 
 export function action(label: string, onclick: () => void, kind = ''): HTMLButtonElement {
   const b = h('button', { type: 'button', 'data-nav': true, onclick }, h('span.label', null, label));
@@ -52,7 +53,11 @@ export function choice<T>(label: string, options: readonly ChoiceOption<T>[], va
   row.append(h('span.caption', null, label), values);
   // A click anywhere on the row takes the focus there, so the arrows go on from it.
   row.addEventListener('click', () => row.focus());
-  adjusters.set(row, (dir) => pick(at + dir));
+  adjusters.set(row, (dir) => {
+    const before = at;
+    pick(at + dir);
+    return at !== before;
+  });
   row.addEventListener('activate', () => pick(at + 1 < options.length ? at + 1 : 0));
   return row;
 }
@@ -86,6 +91,7 @@ export function volume(label: string, steps: number, value: { on: boolean; volum
     if (dir < 0 && v.volume === 1) set(false, 1);
     else if (dir > 0 && !v.on) set(true, v.volume);
     else set(v.on, Math.max(1, Math.min(steps, v.volume + dir)));
+    return true;
   });
   row.addEventListener('activate', () => set(!v.on, v.volume));
   return row;
@@ -98,7 +104,7 @@ export function navigable(root: HTMLElement): HTMLElement[] {
   return [...root.querySelectorAll<HTMLElement>('[data-nav]')].filter((el) => el.offsetParent !== null && !(el as HTMLButtonElement).disabled);
 }
 
-const lineOf = (el: HTMLElement): Element => el.closest('.line') ?? el;
+const lineOf = (el: HTMLElement): Element => el.closest('.line, [data-line]') ?? el;
 
 /** Handles an arrow or OK inside a menu. Returns true if the key was used. */
 export function navigate(root: HTMLElement, key: string): boolean {
@@ -115,11 +121,9 @@ export function navigate(root: HTMLElement, key: string): boolean {
   if (key === 'ArrowLeft' || key === 'ArrowRight') {
     const dir = key === 'ArrowLeft' ? -1 : 1;
     const adjust = adjusters.get(here);
-    if (adjust) adjust(dir);
-    else {
-      const next = items[at + dir];
-      if (next && lineOf(next) === lineOf(here)) next.focus();
-    }
+    if (adjust?.(dir)) return true;
+    const next = items[at + dir];
+    if (next && lineOf(next) === lineOf(here)) next.focus();
     return true;
   }
   if (key === 'ArrowUp' || key === 'ArrowDown') {
@@ -128,6 +132,11 @@ export function navigate(root: HTMLElement, key: string): boolean {
     while (items[i] && lineOf(items[i]!) === lineOf(here)) i += dir;
     let next = items[i];
     if (!next) next = dir > 0 ? items[0]! : items[items.length - 1]!; // around the end
+    if (lineOf(next) === lineOf(here)) {
+      // There is only this line (pause and speed while two bots play): go along it.
+      items[(at + dir + items.length) % items.length]!.focus();
+      return true;
+    }
     // Entering a line of buttons: the one closest above or below.
     const mates = items.filter((el) => lineOf(el) === lineOf(next!));
     const x = here.getBoundingClientRect().left + here.offsetWidth / 2;

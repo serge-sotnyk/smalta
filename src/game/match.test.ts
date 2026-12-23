@@ -70,6 +70,15 @@ describe('match', () => {
     expect(match.record.moves.length).toBe(1);
   });
 
+  it('says whose turn it is while paused too', async () => {
+    const { match } = watch(record());
+    expect(match.turn).toBeNull(); // the draw
+    await vi.advanceTimersByTimeAsync(TIMING.lot + 500);
+    match.setPaused(true);
+    expect(match.humanTurn).toBe(false);
+    expect(match.turn).toEqual({ player: 0, human: true });
+  });
+
   it('goes on from a saved record without a new draw', async () => {
     const { match } = watch(record());
     await vi.advanceTimersByTimeAsync(TIMING.lot + 500);

@@ -295,8 +295,12 @@ export abstract class View {
     this.finish();
     this.pendingEnd = null;
     this.turnOf = null;
+    this.preview = null;
+    for (const t of this.timers) clearTimeout(t);
+    this.timers = [];
     this.particles = [];
     this.banner = null;
+    this.clear(this.sparks);
     this.state = state;
     this.n = state.n;
     const total = state.n * state.n;

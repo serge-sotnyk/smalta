@@ -101,7 +101,7 @@ html {
   background: var(--tag);
   color: var(--tag-text);
 }
-.pick:focus-visible {
+.pick:focus {
   outline: 3px solid var(--focus);
 }
 @media (max-width: 700px) {

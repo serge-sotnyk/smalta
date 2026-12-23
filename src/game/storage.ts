@@ -49,7 +49,7 @@ export const DEFAULTS: Settings = {
 };
 
 const SETTINGS_KEY = 'smalta.settings';
-const GAME_KEY = 'smalta.game';
+export const GAME_KEY = 'smalta.game';
 
 const oneOf = <T>(list: readonly T[], value: unknown, fallback: T): T => (list.includes(value as T) ? (value as T) : fallback);
 const level = (value: unknown, fallback: BotLevel): BotLevel => oneOf(LEVELS.map((_, i) => i as BotLevel), value, fallback);

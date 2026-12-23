@@ -41,6 +41,12 @@ export function replay(r: GameRecord, count = r.moves.length): GameState {
   return s;
 }
 
+/** Whether `later` is the same game as `earlier`, at the same point or further on. */
+export function continues(later: GameRecord, earlier: GameRecord): boolean {
+  const plan = (r: GameRecord): string => JSON.stringify([r.seed, r.n, r.colors, r.first, r.sides]);
+  return plan(later) === plan(earlier) && earlier.moves.every((m, i) => later.moves[i] === m);
+}
+
 /** The generator for a bot's choice at this point of the game: the same record gives the same choices. */
 export function moveRng(r: Pick<GameRecord, 'seed' | 'moves'>): () => number {
   return createRng(Math.imul(r.seed ^ 0x5bd1e995, 0x01000193) + Math.imul(r.moves.length + 1, 0x9e3779b1));
