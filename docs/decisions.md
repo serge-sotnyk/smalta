@@ -33,6 +33,21 @@ Short notes on choices that are not obvious from the code.
   figures are one set of flat shapes on joints; each skin renders them in its own material.
 - Fonts: Dela Gothic One (heavy letters take a mosaic fill well) and Commissioner; both OFL, Latin and Cyrillic subsets.
 
+## Skins
+
+- A skin is a `Skin` object (`src/skins/skin.ts`) and a subclass of `View`. The base class keeps the layers, the timing
+  of a move, the figures' moods and the score; a subclass draws the materials. Every skin has its own palette, voice of
+  the sounds and CSS section, so the menus change with it.
+  - *Smalta*: glass, seen from above. The main one.
+  - *Stitches*: cross-stitch on linen, territories in satin stitch edged with a cord. The figures are drawn small and
+    turned into stitches, at 12 frames a second, as if by hand.
+  - *Paper*: pseudo-3D. Free tiles are low blocks, territories rise above them, the captured blocks jump up. An oblique
+    projection (the top of a block is its own square shifted, not squeezed) keeps every tile a full-size target.
+- Everything is Canvas 2D: no skin needed WebGL, and old TVs are slow at starting it.
+- The skin lab (`skins.html`) plays a recorded game through the same `View` and `Hud` as the game itself, whole screens
+  side by side, not only the boards: a skin has to work together with its palette, numbers and figures. The games are
+  stored as seed and moves (`src/lab/games.ts`).
+
 ## Colours
 
 - The palettes were found by simulated annealing over the smallest CIEDE2000 distance between any two colours, at once

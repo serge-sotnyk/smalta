@@ -8,6 +8,7 @@ export default defineConfig({
   base: '/smalta/',
   input: {
     main: resolve(import.meta.dirname, 'index.html'),
+    skins: resolve(import.meta.dirname, 'skins.html'),
   },
   build: { target: 'chrome90' },
   test: { include: ['src/**/*.test.ts', 'tools/**/*.test.ts'] },

@@ -30,7 +30,7 @@ export interface ViewLayout {
 }
 
 export type CellKind = 'captured' | 'enclosed';
-type MoveEvent = Extract<MatchEvent, { type: 'move' }>;
+export type MoveEvent = Extract<MatchEvent, { type: 'move' }>;
 
 /** When each new cell of a move changes, ms from its start. */
 export interface Schedule {
@@ -60,7 +60,7 @@ const MOVE_TIME = 700;
 /** The board's canvases reach this far beyond the grid, CSS pixels: outlines at the edge are not cut off. */
 export const BLEED = 6;
 /** One cell's change, ms. */
-const CELL_TIME = 190;
+export const CELL_TIME = 190;
 
 export abstract class View {
   protected n = 0;
@@ -336,6 +336,11 @@ export abstract class View {
   protected redrawLand(s: GameState): void {
     this.clear(this.land);
     for (const p of [0, 1] as const) this.drawLand(this.land, s, p, this.color(s.current[p]));
+    this.tint(s);
+  }
+
+  /** The figures put on the colours of their territories. */
+  protected tint(s: GameState): void {
     this.actors?.forEach((a, p) => a.setTones(this.tones(s, p as Player)));
   }
 
@@ -504,7 +509,7 @@ export abstract class View {
   }
 
   /** Free tiles appear from the two corners towards the middle. */
-  private entrance(s: GameState): void {
+  protected entrance(s: GameState): void {
     const { fx, n, cell } = this;
     const { canvas } = this.ground;
     canvas.classList.add('hidden');

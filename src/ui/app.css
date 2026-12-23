@@ -362,6 +362,10 @@ button {
 [data-kind='portrait'] .transport .line {
   width: 100%;
 }
+.result .button {
+  padding-left: 0.5em;
+  padding-right: 0.5em;
+}
 [data-kind='portrait'] .result .button {
   font-size: 0.86em;
 }

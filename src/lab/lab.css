@@ -1,0 +1,132 @@
+/* The page of skins.html: a bar of controls and three game screens. */
+html {
+  background: #0b1113;
+}
+#lab {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  color: var(--text);
+  font-size: 15px;
+}
+.lab-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.lab-bar h1 {
+  margin: 0 0.3em;
+  font: 400 1.25em/1 'Dela Gothic One', sans-serif;
+}
+.lab-bar .choice {
+  flex: 1 1 auto;
+}
+.lab-bar .caption {
+  flex-basis: auto;
+}
+.lab-bar .icon {
+  min-width: 3.2em;
+  min-height: 2.7em;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+.icon svg {
+  display: block;
+  width: 1.5em;
+  height: 1.5em;
+  fill: currentColor;
+}
+.progress {
+  flex: 1 1 9em;
+  display: grid;
+  gap: 5px;
+}
+.counter {
+  font-size: 0.9em;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.track {
+  height: 14px;
+  cursor: pointer;
+  background: #20393c;
+  touch-action: none;
+}
+.track i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.samples {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+.sliding .samples {
+  justify-content: flex-start;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+}
+.sample {
+  position: relative;
+  flex: none;
+  overflow: hidden;
+  color: var(--text);
+  scroll-snap-align: center;
+}
+.sample .stage {
+  pointer-events: none;
+}
+.sample .menu-button,
+.sample .result .line {
+  display: none;
+}
+.pick {
+  position: absolute;
+  top: 0.6em;
+  right: 0.6em;
+  padding: 0.35em 0.7em;
+  font: 400 1em/1 'Dela Gothic One', sans-serif;
+  text-decoration: none;
+  background: var(--tag);
+  color: var(--tag-text);
+}
+.pick:focus-visible {
+  outline: 3px solid var(--focus);
+}
+@media (max-width: 700px) {
+  .lab-bar h1 {
+    display: none;
+  }
+  .lab-bar .choice:last-child {
+    display: none;
+  }
+}
+[data-kind='low'] .pick {
+  top: auto;
+  right: auto;
+  left: 0.6em;
+  bottom: 0.6em;
+}
+@media (max-height: 480px) {
+  .lab-bar .caption {
+    display: none;
+  }
+  .lab-bar h1,
+  .lab-bar .choice:last-child {
+    display: none;
+  }
+  .lab-bar {
+    flex-wrap: nowrap;
+  }
+}
