@@ -71,3 +71,15 @@ Short notes on choices that are not obvious from the code.
   remote).
 - A bot's move comes 0.8 s after the person's (the task asks for at least 0.5 s): the wave of the person's move takes up
   to 0.7 s and should be seen to the end.
+
+## Sound
+
+- Nothing is recorded: the instruments are computed at the first press (`src/audio/synth.ts`) into a few samples, and a
+  note is one buffer with one gain. Live synthesis with many oscillators would be too much for a TV.
+- Each skin has its own instrument: struck glass, plucked string, wooden bars.
+- Effects and music share one pentatonic scale and move to a new key together, so an effect always fits the music under
+  it. Every colour has its own note. The person's captures climb and the opponent's descend.
+- The music is composed while it plays (`src/audio/score.ts`): slow chords, short phrases that come back with another
+  ending, and silence between them, a third of the time or so. The tests hold it to "few notes and enough silence".
+- The levels were set by rendering offline and measuring (nothing clips; the music lies about 12 dB under the effects at
+  the usual volumes), not by ear.
