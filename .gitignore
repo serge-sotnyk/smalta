@@ -1,0 +1,17 @@
+node_modules/
+dist/
+*.tsbuildinfo
+*.log
+.DS_Store
+.vite/
+.env
+.env.*
+
+# Screenshots and traces of the browser checks (npm run e2e)
+.e2e/
+
+# Android app: Gradle's output
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties

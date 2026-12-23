@@ -1,0 +1,29 @@
+{
+  "name": "smalta",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A two-player territory game on a mosaic of coloured glass, for browsers, phones and TVs",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/serge-sotnyk/smalta.git"
+  },
+  "scripts": {
+    "dev": "vite",
+    "dev:lan": "vite --host",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "tournament": "tsx tools/tournament.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "playwright-core": "^1.66.1",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  }
+}
