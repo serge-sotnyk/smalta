@@ -1,0 +1,430 @@
+// Plays the built game in Google Chrome with every kind of control and on
+// every screen size: `npm run build && npm run e2e`. Real timings, about a
+// minute; the scenarios run side by side. Screenshots go to .e2e/.
+//
+//   npm run e2e -- remote touch     only the scenarios whose names contain these words
+
+import { mkdirSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { chromium, type Browser, type BrowserContextOptions, type Page } from 'playwright-core';
+import { preview } from 'vite';
+
+const ROOT = resolve(import.meta.dirname, '../..');
+const SHOTS = resolve(ROOT, '.e2e');
+const PORT = 4197;
+const SITE = `http://localhost:${PORT}/smalta/`;
+/** Scenarios at a time: enough to be quick, few enough to keep the timings honest. */
+const AT_ONCE = 5;
+
+interface Setup extends BrowserContextOptions {
+  settings?: Record<string, unknown>;
+  query?: string;
+}
+
+class Game {
+  readonly problems: string[] = [];
+
+  constructor(readonly page: Page, private readonly name: string) {
+    page.on('console', (m) => ['error', 'warning'].includes(m.type()) && this.problems.push(`console: ${m.text()}`));
+    page.on('pageerror', (e) => this.problems.push(`error: ${e.stack ?? e.message}`));
+    page.on('request', (r) => !/^(http:\/\/localhost|data:|blob:)/.test(r.url()) && this.problems.push(`foreign request: ${r.url()}`));
+  }
+
+  check(ok: unknown, what: string): void {
+    if (!ok) this.problems.push(what);
+  }
+
+  shot(tag: string): Promise<unknown> {
+    return this.page.screenshot({ path: `${SHOTS}/${this.name}-${tag}.png` });
+  }
+
+  wait(ms: number): Promise<void> {
+    return this.page.waitForTimeout(ms);
+  }
+
+  async keys(...names: string[]): Promise<void> {
+    for (const k of names) {
+      await this.page.keyboard.press(k);
+      await this.wait(30);
+    }
+  }
+
+  focused(): Promise<string> {
+    return this.page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? '');
+  }
+
+  state() {
+    return this.page.evaluate(() => {
+      const text = (s: string): string[] => [...document.querySelectorAll(s)].map((e) => e.textContent ?? '');
+      const visible = (s: string): boolean => !!document.querySelector<HTMLElement>(s)?.offsetParent || !!document.querySelector(s)?.getClientRects().length;
+      return {
+        score: text('.score').map(Number),
+        status: text('.info .status'),
+        human: visible('.palette') && !document.querySelector('.palette')!.classList.contains('waiting'),
+        legal: [...document.querySelectorAll('.stone')].map((e) => e.getAttribute('aria-disabled') === 'false'),
+        plus: text('.stone .plus').join(''),
+        over: visible('.result'),
+        verdict: text('.verdict').join(''),
+        panel: visible('.panel') ? document.querySelector('.panel')!.className : '',
+      };
+    });
+  }
+
+  /** Waits for a person's turn or the end; false when the game is over. */
+  async turn(): Promise<boolean> {
+    await this.page.waitForFunction(() => {
+      const shown = (s: string): boolean => !!document.querySelector(s)?.getClientRects().length;
+      return shown('.result') || (shown('.palette') && !document.querySelector('.palette')!.classList.contains('waiting'));
+    }, undefined, { timeout: 15000 });
+    await this.wait(240); // presses right after the turn has passed are ignored on purpose
+    return !(await this.state()).over;
+  }
+
+  /** Nothing scrolls and nothing sticks out of the screen. */
+  async fits(where: string): Promise<void> {
+    const out = await this.page.evaluate(() => {
+      const bad: string[] = [];
+      const page = document.documentElement;
+      if (page.scrollWidth > innerWidth || page.scrollHeight > innerHeight) bad.push('the page scrolls');
+      for (const e of document.querySelectorAll('.button, .choice, .option, .info > *, .stone, .menu-button, .verdict, .rule-list li, .panel h2, .panel .hint, .title, figcaption, .actor, .layer.strip')) {
+        const r = e.getBoundingClientRect();
+        if (r.width > 0 && (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1)) bad.push(`${e.className || e.tagName} sticks out`);
+      }
+      for (const e of document.querySelectorAll('.info > *, .option, .label, .caption')) {
+        if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline') bad.push(`"${e.textContent}" is cut`);
+      }
+      return [...new Set(bad)];
+    });
+    for (const o of out) this.problems.push(`${where}: ${o}`);
+  }
+}
+
+type Scenario = [name: string, setup: Setup, run: (g: Game, browser: Browser) => Promise<void>];
+
+const SCREENS = [[360, 740], [740, 360], [768, 1024], [1366, 768], [1920, 1080]] as const;
+const quick = { n: 8, level: 1, language: 'uk' };
+
+/** The greedy choice as a mouse user finds it: by looking at what every colour gives. */
+async function hoverBest(g: Game): Promise<number> {
+  const { legal } = await g.state();
+  let best = -1;
+  let gain = -1;
+  for (let c = 0; c < legal.length; c++) {
+    if (!legal[c]) continue;
+    await g.page.locator('.stone').nth(c).hover();
+    const n = Number((await g.state()).plus);
+    if (n > gain) [best, gain] = [c, n];
+  }
+  g.check(gain >= 0, 'hovering a colour shows no gain');
+  return best;
+}
+
+const scenarios: Scenario[] = [
+  ['mouse', { viewport: { width: 1366, height: 768 }, settings: quick }, async (g) => {
+    await g.page.click('.button.play');
+    let moves = 0;
+    while (await g.turn()) {
+      const before = (await g.state()).score;
+      if (moves === 1) {
+        // Over the board: the group under the pointer lights up, a click takes it.
+        const box = (await g.page.locator('.board-touch').boundingBox())!;
+        let found = false;
+        for (let i = 0; i < 64 && !found; i++) {
+          await g.page.mouse.move(box.x + (((i % 8) + 0.5) * box.width) / 8, box.y + ((Math.floor(i / 8) + 0.5) * box.height) / 8);
+          found = (await g.state()).plus !== '';
+        }
+        g.check(found, 'no tile of the board answers to the mouse');
+        await g.shot('hover');
+        await g.page.mouse.down();
+        await g.page.mouse.up();
+      } else await g.page.locator('.stone').nth(await hoverBest(g)).click();
+      await g.wait(60);
+      g.check((await g.state()).score[0]! >= before[0]!, 'a move lost territory');
+      moves++;
+    }
+    await g.shot('end');
+    const { verdict, score } = await g.state();
+    g.check(/Перемога|Поразка|Нічия/.test(verdict), `no verdict: "${verdict}"`);
+    g.check(score[0]! + score[1]! <= 64 && Math.max(...score) >= 32, `strange score ${score}`);
+    await g.page.click('.result .button >> nth=0');
+    await g.wait(300);
+    g.check(!(await g.state()).over, 'a new game does not start');
+  }],
+
+  ['touch', { viewport: { width: 360, height: 740 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, settings: { ...quick, skin: 'paper' } }, async (g) => {
+    await g.page.tap('.button.play');
+    await g.turn();
+    const box = (await g.page.locator('.board-touch').boundingBox())!;
+    const tap = (i: number): Promise<void> => g.page.touchscreen.tap(box.x + (((i % 8) + 0.5) * box.width) / 8, box.y + ((Math.floor(i / 8) + 0.5) * box.height) / 8);
+    // The first tap shows, a tap far away hides, two taps on the same tile move.
+    let cell = -1;
+    for (const i of [1, 8, 2, 16, 9, 3, 24, 10, 17]) {
+      await tap(i);
+      if ((await g.state()).plus !== '') {
+        cell = i;
+        break;
+      }
+    }
+    g.check(cell >= 0, 'a tap on a reachable tile shows nothing');
+    const before = (await g.state()).score[0]!;
+    await g.shot('first-tap');
+    await tap(63);
+    g.check((await g.state()).plus === '', 'a tap elsewhere does not hide the preview');
+    g.check((await g.state()).score[0] === before, 'one tap already moved');
+    await tap(cell);
+    await tap(cell);
+    await g.wait(50);
+    g.check((await g.state()).score[0]! > before, 'the second tap does not move');
+    // The palette: one tap is a move.
+    while (await g.turn()) {
+      const { legal } = await g.state();
+      const colors = legal.flatMap((ok, c) => (ok ? [c] : []));
+      await g.page.locator('.stone').nth(colors[Math.floor(Math.random() * colors.length)]!).tap();
+      await g.wait(40);
+      g.check(!(await g.state()).human, 'a tap in the palette is not a move');
+    }
+    await g.shot('end');
+  }],
+
+  ['keyboard', { viewport: { width: 740, height: 360 }, settings: { ...quick, skin: 'stitch' } }, async (g) => {
+    await g.keys('Enter');
+    while (await g.turn()) {
+      const { legal } = await g.state();
+      const taken = legal.indexOf(false);
+      const score = (await g.state()).score.join();
+      await g.keys(String(taken + 1));
+      g.check((await g.state()).score.join() === score, 'a taken colour was accepted');
+      const colors = legal.flatMap((ok, c) => (ok ? [c] : []));
+      await g.keys(String(colors[Math.floor(Math.random() * colors.length)]! + 1));
+      const after = await g.state();
+      g.check(!after.human, 'a digit is not a move');
+      // Out of turn: ignored and not remembered.
+      await g.keys('3', '4', '5', 'Enter');
+      g.check((await g.state()).score[0] === after.score[0], 'a press out of turn counted');
+    }
+    await g.shot('end');
+  }],
+
+  ['remote', { viewport: { width: 960, height: 540 }, query: '?tv=1', locale: 'en-US' }, async (g) => {
+    // Only arrows, OK and Back, from the first screen to the result and through every menu.
+    g.check(await g.focused() === 'Play', `the focus starts on "${await g.focused()}"`);
+    await g.shot('home');
+    await g.keys('ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowLeft'); // mode, opponent, size: 8×8
+    g.check(await g.focused() === 'Board', `the third control is "${await g.focused()}"`);
+    await g.keys('ArrowDown', 'Enter');
+    await g.fits('settings');
+    await g.shot('settings');
+    const seen = new Set<string>();
+    for (let i = 0; i < 12; i++) {
+      seen.add(await g.focused());
+      await g.keys('ArrowDown');
+    }
+    for (const label of ['Look', 'Tile marks', 'Sounds', 'Music', 'Colours', 'Language', 'Back']) g.check(seen.has(label), `"${label}" cannot be reached with arrows`);
+    await g.keys('Escape', 'ArrowUp', 'ArrowRight', 'Enter');
+    await g.fits('rules');
+    await g.shot('rules');
+    await g.keys('Escape');
+    for (let i = 0; i < 6 && (await g.focused()) !== 'Play'; i++) await g.keys('ArrowUp');
+    await g.keys('Enter');
+    let moves = 0;
+    while (await g.turn()) {
+      await g.wait(500); // the capture of the colour under the cursor shows by itself
+      if (moves === 1) {
+        await g.shot('cursor');
+        await g.keys('Escape');
+        g.check((await g.state()).panel.includes('pause'), 'Back does not open the menu');
+        await g.shot('pause');
+        await g.keys('Escape');
+        await g.wait(300);
+      }
+      const { legal } = await g.state();
+      // Look round all the colours once, then take the best.
+      let best = 0;
+      let at = 0;
+      const count = legal.filter(Boolean).length;
+      for (let i = 0; i < count; i++) {
+        const n = Number((await g.state()).plus);
+        if (n > best) [best, at] = [n, i];
+        await g.keys('ArrowRight');
+      }
+      for (let i = 0; i < at; i++) await g.keys('ArrowRight');
+      const plus = Number((await g.state()).plus);
+      const before = (await g.state()).score[0]!;
+      await g.keys('Enter');
+      const after = await g.state();
+      g.check(after.score[0] === before + plus, `OK took ${after.score[0]! - before} instead of the shown ${plus}`);
+      moves++;
+    }
+    await g.shot('end');
+    g.check(await g.focused() === 'Play again', `after the game the focus is on "${await g.focused()}"`);
+    await g.keys('ArrowRight', 'Enter');
+    await g.wait(300);
+    g.check(!(await g.state()).over, '"Same board" does not start a game');
+    await g.keys('Escape', 'ArrowUp');
+    await g.keys('Enter');
+    g.check((await g.state()).panel.includes('home'), 'the last button of the menu does not lead home');
+  }],
+
+  ['resume', { viewport: { width: 1366, height: 768 }, settings: quick }, async (g) => {
+    await g.page.click('.button.play');
+    for (let i = 0; i < 3; i++) {
+      await g.turn();
+      await g.page.locator('.stone').nth(await hoverBest(g)).click();
+    }
+    await g.turn();
+    const { score } = await g.state();
+    await g.page.reload();
+    await g.page.waitForSelector('.button.play');
+    g.check(await g.focused() === 'Продовжити', `after a restart the first button is "${await g.focused()}"`);
+    await g.keys('Enter');
+    await g.turn();
+    g.check((await g.state()).score.join() === score.join(), 'the resumed game has another score');
+    // Another skin in the middle of the game.
+    for (const skin of ['Вишивка', 'Макет']) {
+      await g.keys('Escape');
+      await g.page.click('.panel .button:has-text("Налаштування")');
+      await g.page.click(`.option:has-text("${skin}")`);
+      await g.wait(100);
+      await g.keys('Escape', 'Escape');
+      await g.wait(400);
+      g.check((await g.state()).score.join() === score.join(), `the score changed with the skin "${skin}"`);
+      await g.shot(`skin-${skin === 'Макет' ? 'paper' : 'stitch'}`);
+    }
+    await g.page.locator('.stone').nth(await hoverBest(g)).click();
+    await g.wait(100);
+    g.check((await g.state()).score[0]! > score[0]!, 'no move after the change of skin');
+    // A page left at the very start of a game has nothing to resume.
+  }],
+
+  ['two-players', { viewport: { width: 768, height: 1024 }, settings: { ...quick, mode: 'two' } }, async (g) => {
+    await g.keys('Enter');
+    let moves = 0;
+    const seen = new Set<number>();
+    while (await g.turn()) {
+      const before = await g.state();
+      seen.add(before.status.findIndex((s) => s !== ''));
+      if (before.plus === '') await g.keys('ArrowRight');
+      for (let i = 0; i < moves % 3; i++) await g.keys('ArrowRight');
+      await g.keys('Enter');
+      moves++;
+      if (moves > 90) break;
+    }
+    g.check(seen.size === 2, 'the turn does not pass between the players');
+    g.check((await g.state()).over, 'the game of two does not end');
+    await g.shot('end');
+  }],
+
+  ['watch', { viewport: { width: 1366, height: 768 }, settings: { ...quick, mode: 'watch', pace: 3, skin: 'stitch' } }, async (g) => {
+    await g.page.click('.button.play');
+    await g.wait(3500);
+    await g.shot('game');
+    await g.page.click('.transport .button');
+    await g.wait(300);
+    const held = (await g.state()).score.join();
+    await g.wait(1500);
+    g.check((await g.state()).score.join() === held, 'the pause does not hold the bots');
+    await g.page.click('.transport .button');
+    await g.page.click('.transport .option >> nth=3');
+    await g.page.waitForFunction(() => !!document.querySelector('.result')?.getClientRects().length, undefined, { timeout: 25000 });
+    g.check((await g.state()).verdict.length > 5, 'no verdict');
+    await g.shot('end');
+  }],
+
+  ['offline', { viewport: { width: 1366, height: 768 }, settings: quick }, async (g) => {
+    await g.page.waitForFunction(async () => (await navigator.serviceWorker.getRegistration())?.active?.state === 'activated', undefined, { timeout: 15000 });
+    const names = await g.page.evaluate(() => caches.keys());
+    g.check(names.length === 1 && names[0]!.startsWith('smalta-'), `caches: ${names}`);
+    await g.page.context().setOffline(true);
+    await g.page.goto(`${SITE}?seed=77&n=8`);
+    await g.page.waitForSelector('.button.play');
+    g.check((await g.page.textContent('.button.play'))!.includes('77'), 'the shared board is not offered');
+    await g.shot('home');
+    await g.page.click('.button.play');
+    for (let i = 0; i < 4 && (await g.turn()); i++) await g.page.locator('.stone').nth(await hoverBest(g)).click();
+    g.check((await g.state()).score[1]! > 1, 'the bot does not move without a network');
+    await g.page.goto(`${SITE}skins.html`);
+    await g.page.waitForSelector('.sample .actor');
+    const fonts = await g.page.evaluate(() => [...document.fonts].filter((f) => f.status === 'error').length);
+    g.check(fonts === 0, 'fonts are missing offline');
+  }],
+
+  ['calm', { viewport: { width: 1366, height: 768 }, reducedMotion: 'reduce', settings: { ...quick, icons: true } }, async (g) => {
+    await g.page.click('.button.play');
+    await g.turn();
+    await g.page.locator('.stone').nth(await hoverBest(g)).click();
+    await g.turn();
+    await g.wait(900);
+    // Nothing on the page may be moving now.
+    const still = async (): Promise<string> => g.page.evaluate(() => [...document.querySelectorAll('canvas')].map((c) => (c.width ? c.toDataURL().length : 0)).join());
+    const a = await still();
+    await g.wait(700);
+    g.check(a === (await still()), 'something moves in spite of reduced motion');
+    await g.shot('icons');
+    while (await g.turn()) await g.page.locator('.stone').nth(await hoverBest(g)).click();
+    await g.shot('end');
+  }],
+
+  ...SCREENS.flatMap(([width, height]) => ['uk', 'en'].map((language): Scenario => [`screen-${width}x${height}-${language}`, { viewport: { width, height }, settings: { n: 16, language } }, async (g) => {
+    for (const skin of ['smalta', 'stitch', 'paper']) {
+      await g.page.evaluate(([s, l]) => (localStorage['smalta.settings'] = JSON.stringify({ n: 16, language: l, skin: s })), [skin, language]);
+      await g.page.evaluate(() => localStorage.removeItem('smalta.game'));
+      await g.page.reload();
+      await g.page.waitForSelector('.button.play');
+      await g.wait(150);
+      await g.fits(`${skin} home`);
+      for (const [i, panel] of [[1, 'settings'], [2, 'rules']] as const) {
+        await g.page.locator('.panel .button').nth(i).click();
+        await g.wait(60);
+        await g.fits(`${skin} ${panel}`);
+        await g.keys('Escape');
+      }
+      await g.page.click('.button.play');
+      await g.turn();
+      await g.page.locator('.stone').nth((await g.state()).legal.indexOf(true)).hover();
+      await g.fits(`${skin} game`);
+      if (language === 'uk') await g.shot(`${skin}`);
+      await g.keys('Escape');
+      await g.fits(`${skin} pause`);
+    }
+  }])),
+];
+
+async function main(words: string[]): Promise<void> {
+  mkdirSync(SHOTS, { recursive: true });
+  const server = await preview({ root: ROOT, preview: { port: PORT, strictPort: true }, logLevel: 'error' });
+  const browser = await chromium.launch({ channel: 'chrome' });
+  const queue = scenarios.filter(([name]) => words.length === 0 || words.some((w) => name.includes(w)));
+  let failed = 0;
+  const work = async (): Promise<void> => {
+    for (let next = queue.shift(); next; next = queue.shift()) {
+      const [name, { settings, query = '', ...options }, run] = next;
+      const t0 = Date.now();
+      const context = await browser.newContext({ locale: 'uk-UA', ...options });
+      if (settings) await context.addInitScript((s) => (localStorage['smalta.settings'] ??= JSON.stringify(s)), settings);
+      // tsx names functions with a helper that the page does not have.
+      await context.addInitScript('globalThis.__name = (f) => f');
+      context.setDefaultTimeout(10000);
+      const page = await context.newPage();
+      const game = new Game(page, name);
+      try {
+        await page.goto(SITE + query);
+        await page.waitForSelector('.button.play');
+        await run(game, browser);
+      } catch (e) {
+        game.problems.push(String((e as Error).message));
+        await game.shot('failure').catch(() => undefined);
+      }
+      await context.close();
+      const seconds = ((Date.now() - t0) / 1000).toFixed(0);
+      console.log(`${game.problems.length === 0 ? '✓' : '✗'} ${name} (${seconds} s)`);
+      for (const p of new Set(game.problems)) console.log(`    ${p}`);
+      if (game.problems.length > 0) failed++;
+    }
+  };
+  await Promise.all(Array.from({ length: AT_ONCE }, work));
+  await browser.close();
+  await server.close();
+  if (failed > 0) process.exitCode = 1;
+}
+
+await main(process.argv.slice(2));

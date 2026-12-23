@@ -456,6 +456,8 @@ export class App {
     }, true);
     addEventListener('pointerup', press, true);
     addEventListener('contextmenu', (e) => e.preventDefault());
+    // A game of two bots waits for its viewer.
+    document.addEventListener('visibilitychange', () => this.match?.setPaused(document.hidden || this.held || this.stack.length > 0));
 
     const { board, palette } = this.hud;
     board.addEventListener('pointermove', (e) => {

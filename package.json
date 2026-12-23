@@ -16,7 +16,9 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "tournament": "tsx tools/tournament.ts"
+    "tournament": "tsx tools/tournament.ts",
+    "e2e": "tsx tools/e2e/run.ts",
+    "icons": "tsx tools/icons/make.ts"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",

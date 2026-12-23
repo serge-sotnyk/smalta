@@ -163,7 +163,10 @@ const crab: Figure = {
   joints: {
     ...base([100, 110]),
     ...twins('arm', 'root', 56, 126),
-    ...twins('claw', 'arm', 34, 96),
+    clawL: { parent: 'armL', pivot: [34, 96] },
+    clawR: { parent: 'armR', pivot: [166, 96] },
+    jawL: { parent: 'clawL', pivot: [30, 80] },
+    jawR: { parent: 'clawR', pivot: [170, 80] },
     ...twins('eye', 'head', 82, 96),
     ...twins('leg', 'root', 60, 150),
   },
@@ -180,8 +183,6 @@ const crab: Figure = {
   eyes: [{ joint: 'eyeL', x: 77, y: 46, r: 15, lid: 0.15 }, { joint: 'eyeR', x: 123, y: 46, r: 15, lid: 0.15 }],
   mouths: [{ joint: 'body', x: 100, y: 130, w: 26 }],
 };
-crab.joints.jawL = { parent: 'clawL', pivot: [30, 80] };
-crab.joints.jawR = { parent: 'clawR', pivot: [170, 80] };
 
 const fox: Figure = {
   id: 'fox',
