@@ -15,7 +15,7 @@ export function tonesOf(coat: string, ink: string, cream: string, gold: string):
 export interface ActorPaint {
   /** Draws one shape; `m` places it on the canvas. */
   part(ctx: CanvasRenderingContext2D, part: Part, m: DOMMatrix, tones: Tones, scale: number): void;
-  /** Overrides the drawing of the whole figure (thread: everything becomes stitches). */
+  /** Overrides the drawing of the whole figure (thread: everything becomes stitches). The canvas still holds the last frame. */
   figure?(ctx: CanvasRenderingContext2D, size: number, draw: (ctx: CanvasRenderingContext2D, size: number) => void): void;
   /** Frames per second that suit the material. */
   fps: number;
@@ -208,7 +208,7 @@ export class Actor {
     const blink = !this.still && phase < 0.13 ? 1 : 0;
     const { ctx, size } = this;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, size, size);
+    if (!this.paint.figure) ctx.clearRect(0, 0, size, size);
     const draw = (c: CanvasRenderingContext2D, s: number): void =>
       drawFigure(c, s, this.id, this.pose, t, this.tones, this.paint, this.mirrored, blink);
     if (this.paint.figure) this.paint.figure(ctx, size, draw);

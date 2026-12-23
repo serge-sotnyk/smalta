@@ -362,9 +362,15 @@ button {
 [data-kind='portrait'] .transport .line {
   width: 100%;
 }
+.result .line > * {
+  flex: 1 1 auto;
+}
 .result .button {
-  padding-left: 0.5em;
-  padding-right: 0.5em;
+  padding-left: 0.7em;
+  padding-right: 0.7em;
+}
+[data-kind='wide'] .result .button {
+  white-space: nowrap;
 }
 [data-kind='portrait'] .result .button {
   font-size: 0.86em;

@@ -7,7 +7,7 @@ import type { GameState, MoveResult, Player } from '../core/engine.ts';
 import { pathOf, type ActorPaint, type Tones } from '../actors/actor.ts';
 import type { Part } from '../actors/cast.ts';
 import type { Layout } from '../ui/layout.ts';
-import { mix, toHex } from './color.ts';
+import { mix, parseHex } from './color.ts';
 import { noise } from './geometry.ts';
 import { contrast, drawGlyph } from './glyphs.ts';
 import { PALETTES } from './palettes.ts';
@@ -26,19 +26,21 @@ const CORDS = [[INK, '#6d5a58'], [WHITE, '#a8a196']] as const;
 class Threads {
   private cache = new Map<string, HTMLCanvasElement>();
 
-  cross(color: string, size: number): HTMLCanvasElement {
+  /** `dense`: sewn so tightly that no cloth is seen between the threads. */
+  cross(color: string, size: number, dense = false): HTMLCanvasElement {
     const px = Math.max(2, Math.round(size));
-    const key = `${color}${px}`;
+    const key = `${color}${px}${dense}`;
     let canvas = this.cache.get(key);
     if (canvas) return canvas;
     if (this.cache.size > 900) this.cache.clear();
     const made = makeCanvas(px, px);
     canvas = made.canvas;
     const { ctx } = made;
-    if (px < 4) {
-      ctx.fillStyle = color;
+    if (px < 4 || dense) {
+      ctx.fillStyle = px < 4 ? color : mix(color, INK, 0.3);
       ctx.fillRect(0, 0, px, px);
-    } else {
+    }
+    if (px >= 4) {
       const a = px * 0.2;
       const b = px - a;
       const line = (w: number, style: string, x0: number, y0: number, x1: number, y1: number): void => {
@@ -138,43 +140,105 @@ function cord(ctx: CanvasRenderingContext2D, shape: Path2D, width: number, p: Pl
 
 // ---- Figures ----
 
-/** Figures are drawn small and flat, then every pixel becomes a stitch. */
+/** Samples along the side of a stitch: its thread is the colour most of them have. */
+const FINE = 2;
+
+/**
+ * Figures are drawn small and flat, then turned into stitches. As in real
+ * embroidery there are only a few threads: the figure's own colours, a dark
+ * one for the seams, white and ink for the eyes. Between two frames only the
+ * stitches that changed are sewn again.
+ */
 class ThreadPaint implements ActorPaint {
   readonly fps = 12;
   private small: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null = null;
+  private palette = new Set<string>([INK, WHITE]);
+  private key = '';
+  private hues: [number, number, number][] = [];
+  private names: string[] = [];
+  /** Nearest thread for a colour cut to 5 bits a channel, 255 until it is needed. */
+  private readonly nearest = new Uint8Array(32768);
+  private sewn: Int16Array = new Int16Array(0);
+
+  reset(): void {
+    this.sewn = new Int16Array(0);
+  }
 
   part(ctx: CanvasRenderingContext2D, part: Part, m: DOMMatrix, tones: Tones, scale: number): void {
+    const color = tones[part.tone];
+    const seam = mix(color, INK, 0.75);
+    this.palette.add(color).add(seam);
     const path = pathOf(part);
     ctx.setTransform(m);
-    ctx.fillStyle = tones[part.tone];
+    ctx.fillStyle = color;
     ctx.fill(path);
-    ctx.lineWidth = 1.1 / scale;
+    ctx.lineWidth = (0.9 * FINE) / scale;
     ctx.lineJoin = 'round';
-    ctx.strokeStyle = mix(tones[part.tone], INK, 0.75);
+    ctx.strokeStyle = seam;
     ctx.stroke(path);
   }
 
+  private thread(r: number, g: number, b: number): number {
+    const at = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+    let best = this.nearest[at]!;
+    if (best !== 255) return best;
+    let least = Infinity;
+    this.hues.forEach(([hr, hg, hb], i) => {
+      const d = 2 * (hr - r) ** 2 + 4 * (hg - g) ** 2 + 3 * (hb - b) ** 2;
+      if (d < least) [least, best] = [d, i];
+    });
+    this.nearest[at] = best;
+    return best;
+  }
+
   figure(ctx: CanvasRenderingContext2D, size: number, draw: (ctx: CanvasRenderingContext2D, size: number) => void): void {
-    const count = Math.max(34, Math.min(62, Math.round(size / 5)));
-    if (!this.small || this.small.canvas.width !== count) {
+    const count = Math.max(38, Math.min(64, Math.round(size / 4.4)));
+    const side = count * FINE;
+    if (!this.small || this.small.canvas.width !== side) {
       const canvas = document.createElement('canvas');
-      canvas.width = canvas.height = count;
+      canvas.width = canvas.height = side;
       this.small = { canvas, ctx: canvas.getContext('2d', { willReadFrequently: true })! };
     }
     const { ctx: c } = this.small;
     c.setTransform(1, 0, 0, 1, 0, 0);
-    c.clearRect(0, 0, count, count);
-    draw(c, count);
-    const { data } = c.getImageData(0, 0, count, count);
+    c.clearRect(0, 0, side, side);
+    this.palette = new Set([INK, WHITE]);
+    draw(c, side);
+    const key = [...this.palette].join();
+    if (key !== this.key || this.sewn.length !== count * count) {
+      this.key = key;
+      this.names = [...this.palette];
+      this.hues = this.names.map((n) => [...parseHex(n)] as [number, number, number]);
+      this.nearest.fill(255);
+      this.sewn = new Int16Array(count * count).fill(-1);
+      ctx.clearRect(0, 0, size, size);
+    }
+    const { data } = c.getImageData(0, 0, side, side);
     const step = size / count;
+    const votes = new Uint8Array(this.names.length);
     for (let j = 0; j < count; j++) {
       for (let i = 0; i < count; i++) {
-        const k = (j * count + i) * 4;
-        if (data[k + 3]! < 110) continue;
-        // Few enough shades to keep a picture of each stitch.
-        const q = (v: number): number => Math.min(255, Math.round(v / 24) * 24);
-        const color = toHex([q(data[k]!), q(data[k + 1]!), q(data[k + 2]!)]);
-        ctx.drawImage(threads.cross(color, step + 1), Math.round(i * step), Math.round(j * step));
+        votes.fill(0);
+        let thread = -1;
+        let empty = 0;
+        for (let v = 0; v < FINE * FINE; v++) {
+          const k = ((j * FINE + (v >> 1)) * side + i * FINE + (v & 1)) * 4;
+          if (data[k + 3]! < 110) {
+            empty++;
+            continue;
+          }
+          const t = this.thread(data[k]!, data[k + 1]!, data[k + 2]!);
+          votes[t]!++;
+          if (thread < 0 || votes[t]! > votes[thread]!) thread = t;
+        }
+        if (empty > (FINE * FINE) / 2) thread = -1;
+        const at = j * count + i;
+        if (this.sewn[at] === thread) continue;
+        this.sewn[at] = thread;
+        const [x, y] = [Math.round(i * step), Math.round(j * step)];
+        const [w, h] = [Math.round((i + 1) * step) - x, Math.round((j + 1) * step) - y];
+        ctx.clearRect(x, y, w, h);
+        if (thread >= 0) ctx.drawImage(threads.cross(this.names[thread]!, Math.ceil(step), true), x, y, w, h);
       }
     }
   }

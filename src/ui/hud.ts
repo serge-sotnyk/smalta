@@ -104,7 +104,9 @@ export class Hud {
     place(this.menuButton, l.menu);
     place(this.lot, l.board);
     // The result takes the palette's place: the final board stays in sight.
-    place(this.result, l.palette);
+    // On a wide screen it may reach under the figures, so that the buttons keep to one line.
+    const wide = l.kind === 'wide' ? Math.min(l.width * 0.9, l.palette.w * 1.45) : l.palette.w;
+    place(this.result, { ...l.palette, x: l.palette.x + (l.palette.w - wide) / 2, w: wide });
     this.palette.style.gridTemplateColumns = `repeat(${l.palette.columns}, 1fr)`;
     this.paintStones();
   }
