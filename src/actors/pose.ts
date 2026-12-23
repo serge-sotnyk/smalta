@@ -1,6 +1,7 @@
 // How a figure holds itself: moods set targets, the figure eases towards
 // them, and small habits of each animal are added on top.
 
+import { around, times, type Affine } from './affine.ts';
 import { FIGURES, type FigureId } from './cast.ts';
 
 export type Mood =
@@ -239,18 +240,18 @@ export function joints(id: FigureId, p: Pose, t: number): Record<string, JointMo
 }
 
 /** The matrix of every joint, parents applied. */
-export function matrices(id: FigureId, p: Pose, t: number): Map<string, DOMMatrix> {
+export function matrices(id: FigureId, p: Pose, t: number): Map<string, Affine> {
   const moves = joints(id, p, t);
   const { joints: list } = FIGURES[id];
-  const out = new Map<string, DOMMatrix>();
-  const get = (name: string): DOMMatrix => {
+  const out = new Map<string, Affine>();
+  const get = (name: string): Affine => {
     const done = out.get(name);
     if (done) return done;
     const joint = list[name]!;
-    const m = joint.parent ? DOMMatrix.fromMatrix(get(joint.parent)) : new DOMMatrix();
     const { r = 0, dx = 0, dy = 0, sx = 1, sy = 1 } = moves[name] ?? {};
     const [x, y] = joint.pivot;
-    m.translateSelf(x + dx, y + dy).rotateSelf((r * 180) / Math.PI).scaleSelf(sx, sy).translateSelf(-x, -y);
+    const own = around(x, y, r, dx, dy, sx, sy);
+    const m = joint.parent ? times(get(joint.parent), own) : own;
     out.set(name, m);
     return m;
   };

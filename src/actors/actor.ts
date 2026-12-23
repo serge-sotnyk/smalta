@@ -3,6 +3,7 @@
 
 import { mix } from '../skins/color.ts';
 import { FIGURES, type Eye, type FigureId, type Mouth, type Part, type Tone } from './cast.ts';
+import { times, type Affine } from './affine.ts';
 import { ease, matrices, REST, target, type Mood, type Pose } from './pose.ts';
 
 export type Tones = Record<Tone, string>;
@@ -14,7 +15,9 @@ export function tonesOf(coat: string, ink: string, cream: string, gold: string):
 
 export interface ActorPaint {
   /** Draws one shape; `m` places it on the canvas. */
-  part(ctx: CanvasRenderingContext2D, part: Part, m: DOMMatrix, tones: Tones, scale: number): void;
+  part(ctx: CanvasRenderingContext2D, part: Part, m: Affine, tones: Tones, scale: number): void;
+  /** Before every frame of a living figure: `gradual` lets a new colour come over it in several frames. */
+  begin?(gradual: boolean): void;
   /** Overrides the drawing of the whole figure (thread: everything becomes stitches). The canvas still holds the last frame. */
   figure?(ctx: CanvasRenderingContext2D, size: number, draw: (ctx: CanvasRenderingContext2D, size: number) => void): void;
   /** Frames per second that suit the material. */
@@ -30,13 +33,26 @@ export function pathOf(part: Part): Path2D {
   return path;
 }
 
-/** A mirrored copy of every part with a twin, on its own joint, right after the original. */
-export function expand(parts: readonly Part[]): { part: Part; joint: string; flip: boolean }[] {
-  return parts.flatMap((part) => [
-    { part, joint: part.joint, flip: false },
-    ...(part.twin ? [{ part, joint: part.twin, flip: true }] : []),
-  ]);
+interface Placed {
+  part: Part;
+  joint: string;
+  flip: boolean;
 }
+const placed = new Map<readonly Part[], Placed[]>();
+/** A mirrored copy of every part with a twin, on its own joint, right after the original. */
+export function expand(parts: readonly Part[]): Placed[] {
+  let all = placed.get(parts);
+  if (!all) {
+    all = parts.flatMap((part) => [
+      { part, joint: part.joint, flip: false },
+      ...(part.twin ? [{ part, joint: part.twin, flip: true }] : []),
+    ]);
+    placed.set(parts, all);
+  }
+  return all;
+}
+
+const FLIP: Affine = [-1, 0, 0, 1, 200, 0];
 
 function drawEye(ctx: CanvasRenderingContext2D, eye: Eye, p: Pose, tones: Tones, side: number, blink: number): void {
   const { x, y, r } = eye;
@@ -115,21 +131,20 @@ export function drawFigure(
   const at = matrices(id, pose, t);
   // A little air above the head for jumps.
   const k = (size / 200) * 0.88;
-  const frame = new DOMMatrix([mirrored ? -k : k, 0, 0, k, mirrored ? size / 2 + 100 * k : size / 2 - 100 * k, size - 197 * k]);
-  const flip = new DOMMatrix([-1, 0, 0, 1, 200, 0]);
+  const frame: Affine = [mirrored ? -k : k, 0, 0, k, mirrored ? size / 2 + 100 * k : size / 2 - 100 * k, size - 197 * k];
   for (const { part, joint, flip: flipped } of expand(figure.parts)) {
-    let m = frame.multiply(at.get(joint)!);
-    if (flipped) m = m.multiply(flip);
+    let m = times(frame, at.get(joint)!);
+    if (flipped) m = times(m, FLIP);
     paint.part(ctx, part, m, tones, k);
   }
   for (const [i, eye] of figure.eyes.entries()) {
-    ctx.setTransform(frame.multiply(at.get(eye.joint)!));
+    ctx.setTransform(...times(frame, at.get(eye.joint)!));
     // The crow's eyes look different ways.
     const own = id === 'crow' && i === 1 ? { ...pose, gazeX: -pose.gazeX * 0.8, gazeY: pose.gazeY * 0.3 - 0.3 } : pose;
     drawEye(ctx, eye, own, tones, i % 2 === 0 ? -1 : 1, blink);
   }
   for (const mouth of figure.mouths) {
-    ctx.setTransform(frame.multiply(at.get(mouth.joint)!));
+    ctx.setTransform(...times(frame, at.get(mouth.joint)!));
     drawMouth(ctx, mouth, pose, tones);
   }
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -208,6 +223,7 @@ export class Actor {
     const blink = !this.still && phase < 0.13 ? 1 : 0;
     const { ctx, size } = this;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    this.paint.begin?.(!settle);
     if (!this.paint.figure) ctx.clearRect(0, 0, size, size);
     const draw = (c: CanvasRenderingContext2D, s: number): void =>
       drawFigure(c, s, this.id, this.pose, t, this.tones, this.paint, this.mirrored, blink);

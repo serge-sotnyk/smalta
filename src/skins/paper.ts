@@ -10,13 +10,15 @@
 
 import type { GameState, MoveResult, Player } from '../core/engine.ts';
 import { pathOf, type ActorPaint, type Tones } from '../actors/actor.ts';
+import type { Affine } from '../actors/affine.ts';
 import type { Part } from '../actors/cast.ts';
 import type { Layout } from '../ui/layout.ts';
 import { mix } from './color.ts';
 import { noise } from './geometry.ts';
 import { contrast, drawGlyph } from './glyphs.ts';
 import { PALETTES } from './palettes.ts';
-import { DISPLAY_FONT, fitText, type Scene, type Skin, type StoneState } from './skin.ts';
+import { bounds, Pictures } from './pictures.ts';
+import { DISPLAY_FONT, fitText, makeCanvas, type Scene, type Skin, type StoneState } from './skin.ts';
 import { BLEED, CELL_TIME, View, type CellKind, type MoveEvent, type Schedule, type ViewOptions } from './view.ts';
 
 const PALETTE = PALETTES.paper;
@@ -31,6 +33,14 @@ const EDGES = [WHITE, INK] as const;
 const LOW = 0.2;
 const HIGH = 0.62;
 const LEAN = 0.42;
+
+/** Cells from (x0, y0) to (x1, y1), both included. */
+interface Area {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
 
 interface Faces {
   top: string;
@@ -48,27 +58,70 @@ function facesOf(color: string): Faces {
   return f;
 }
 
+/** The highest a block gets on its way, in cells. */
+const PEAK = 1.35;
+/** Shades of one colour among the free blocks, on either side of it. */
+const SHADES = 5;
+
+/** One shape cut from a sheet: its shadow, the cut edge and the face. */
+interface Sheet {
+  shadow: HTMLCanvasElement;
+  edge: HTMLCanvasElement;
+  face: HTMLCanvasElement;
+}
+
+/** Every shape is a sheet with a shadow and a cut edge. */
 class PaperPaint implements ActorPaint {
   readonly fps = 30;
+  private readonly pictures = new Pictures<Sheet>();
 
-  /** Every shape is a sheet with a shadow and a cut edge. */
-  part(ctx: CanvasRenderingContext2D, part: Part, m: DOMMatrix, tones: Tones, scale: number): void {
-    const path = pathOf(part);
+  reset(): void {
+    this.pictures.reset();
+  }
+
+  begin(gradual: boolean): void {
+    this.pictures.begin(gradual);
+  }
+
+  part(ctx: CanvasRenderingContext2D, part: Part, m: Affine, tones: Tones, scale: number): void {
     const color = tones[part.tone];
-    const d = Math.max(2.4, 1.2 / scale);
+    const [x, y, w, h] = this.box(part);
+    const s = this.pictures.get(part, color, scale, () => this.cut(part, color, scale));
+    const d = Math.max(2.4 * scale, 1.2);
     // The shadow falls to the lower right on the screen, whichever way the sheet is turned.
-    ctx.setTransform(new DOMMatrix([1, 0, 0, 1, d * 1.5 * scale, d * 1.7 * scale]).multiply(m));
-    ctx.fillStyle = 'rgba(16,28,30,0.34)';
-    ctx.fill(path);
-    ctx.setTransform(new DOMMatrix([1, 0, 0, 1, d * 0.5 * scale, d * 0.6 * scale]).multiply(m));
-    ctx.fillStyle = mix(color, INK, 0.4);
-    ctx.fill(path);
-    ctx.setTransform(m);
-    ctx.fillStyle = color;
-    ctx.fill(path);
-    ctx.lineWidth = Math.max(1, 0.7 / scale);
-    ctx.strokeStyle = mix(color, WHITE, 0.4);
-    ctx.stroke(path);
+    const lay = (sheet: HTMLCanvasElement, dx: number, dy: number): void => {
+      ctx.setTransform(m[0], m[1], m[2], m[3], m[4] + dx, m[5] + dy);
+      ctx.drawImage(sheet, x, y, w, h);
+    };
+    lay(s.shadow, d * 1.5, d * 1.7);
+    lay(s.edge, d * 0.5, d * 0.6);
+    lay(s.face, 0, 0);
+  }
+
+  private box(part: Part): [number, number, number, number] {
+    const [x0, y0, x1, y1] = bounds(part.d);
+    const pad = 4;
+    return [x0 - pad, y0 - pad, x1 - x0 + 2 * pad, y1 - y0 + 2 * pad];
+  }
+
+  private cut(part: Part, color: string, scale: number): Sheet {
+    const [x, y, w, h] = this.box(part);
+    const path = pathOf(part);
+    const k = scale * 1.5; // finer than needed: shapes are turned when drawn
+    const sheet = (fill: string, line?: string): HTMLCanvasElement => {
+      const { canvas, ctx } = makeCanvas(w * k, h * k);
+      ctx.setTransform(canvas.width / w, 0, 0, canvas.height / h, 0, 0);
+      ctx.translate(-x, -y);
+      ctx.fillStyle = fill;
+      ctx.fill(path);
+      if (line) {
+        ctx.lineWidth = Math.max(1, 0.7 / scale);
+        ctx.strokeStyle = line;
+        ctx.stroke(path);
+      }
+      return canvas;
+    };
+    return { shadow: sheet('rgba(16,28,30,0.34)'), edge: sheet(mix(color, INK, 0.4)), face: sheet(color, mix(color, WHITE, 0.4)) };
   }
 }
 
@@ -131,45 +184,56 @@ class PaperView extends View {
     // see redrawLand
   }
 
-  /** `moving`: height (in cells) and colour of blocks on their way up. */
-  private blocks(ctx: CanvasRenderingContext2D, s: GameState, moving: Map<number, { h: number; color: string }> | null, grown?: (i: number) => number): void {
+  /** `moving`: height (in cells) and colour of blocks on their way up. `area`: the only cells to draw, to the last row and column. */
+  private blocks(ctx: CanvasRenderingContext2D, s: GameState, moving: Map<number, { h: number; color: string }> | null, grown?: (i: number) => number, area?: Area): void {
     const { n, cell } = this;
+    const { x0, y0, x1, y1 } = area ?? { x0: 0, y0: 0, x1: n - 1, y1: n - 1 };
     const gap = Math.max(1, Math.round(cell * 0.07));
-    const thin = Math.max(1, Math.round(cell * 0.05));
     const land = [facesOf(this.color(s.current[0])), facesOf(this.color(s.current[1]))];
     const lift = Math.round(cell * HIGH);
     const lean = Math.round(lift * LEAN);
-    for (let i = 0, y = 0; y < n; y++) {
-      for (let x = 0; x < n; x++, i++) {
+    for (let y = y0; y <= y1; y++) {
+      const by = this.oy + y * cell;
+      for (let x = x0; x <= x1; x++) {
+        const i = y * n + x;
         const o = s.owner[i]!;
         const m = moving?.get(i);
         const bx = this.ox + x * cell;
-        const by = this.oy + y * cell;
         if (o && !m) {
+          // A plateau goes in one piece as far as it reaches in the row.
           const f = land[o - 1]!;
-          const same = (j: number, inside: boolean): boolean => inside && s.owner[j] === o && !moving?.has(j);
-          if (!same(i + n, y < n - 1)) this.south(ctx, f.south, bx, by, cell, lift, lean);
-          if (!same(i + 1, x < n - 1)) this.east(ctx, f.east, bx, by, cell, lift, lean);
+          let end = x;
+          while (end < x1 && s.owner[y * n + end + 1] === o && !moving?.has(y * n + end + 1)) end++;
+          for (let from = x; from <= end; from++) {
+            const open = (c: number): boolean => y === n - 1 || s.owner[(y + 1) * n + c] !== o || !!moving?.has((y + 1) * n + c);
+            if (!open(from)) continue;
+            let to = from;
+            while (to < end && open(to + 1)) to++;
+            this.south(ctx, f.south, this.ox + from * cell, by, (to - from + 1) * cell, cell, lift, lean);
+            from = to;
+          }
+          const next = y * n + end + 1;
+          if (end === n - 1 || s.owner[next] !== o || moving?.has(next)) this.east(ctx, f.east, this.ox + end * cell, by, cell, lift, lean);
           ctx.fillStyle = f.top;
-          ctx.fillRect(bx - lean, by - lift, cell, cell);
+          ctx.fillRect(bx - lean, by - lift, (end - x + 1) * cell, cell);
+          x = end;
           continue;
         }
         const index = s.cells[i]!;
-        const height = m ? m.h : LOW * (grown ? grown(i) : 1);
-        if (height <= 0) continue;
-        const tone = m ? m.color : mix(this.color(index), noise(i, 5) < 0.5 ? INK : WHITE, noise(i, 6) * 0.07);
-        const f = facesOf(tone);
+        const g = m || !grown ? 1 : grown(i);
+        if (g <= 0) continue;
+        const height = m ? m.h : LOW * g;
+        const w = m ? cell : cell - gap;
         const up = Math.round(cell * height);
         const side = Math.round(up * LEAN);
-        const w = m ? cell : cell - gap;
-        this.south(ctx, f.south, bx, by, w, up, side);
-        this.east(ctx, f.east, bx, by, w, up, side);
-        ctx.fillStyle = f.top;
-        ctx.fillRect(bx - side, by - up, w, w);
-        if (cell >= 12) {
-          ctx.fillStyle = f.lit;
-          ctx.fillRect(bx - side, by - up, w, thin);
-          ctx.fillRect(bx - side, by - up, thin, w);
+        if (m) this.block(ctx, bx, by, w, up, m.color);
+        else {
+          const shade = (noise(i, 5) < 0.5 ? -1 : 1) * Math.round(noise(i, 6) * SHADES);
+          if (g === 1) {
+            const [pw, ph] = [w + side, w + up];
+            ctx.drawImage(this.lows(), (shade + SHADES) * pw, index * ph, pw, ph, bx - side, by - up, pw, ph);
+          }
+          else this.block(ctx, bx, by, w, up, this.shade(index, shade));
         }
         if (!m && !grown) {
           // The shadow of a plateau to the north or west.
@@ -188,24 +252,94 @@ class PaperView extends View {
     }
   }
 
-  private south(ctx: CanvasRenderingContext2D, color: string, x: number, y: number, w: number, up: number, side: number): void {
+  /** No two pieces of card are quite the same. */
+  private shade(index: number, shade: number): string {
+    return mix(this.color(index), shade < 0 ? INK : WHITE, (Math.abs(shade) / SHADES) * 0.07);
+  }
+
+  private sheet: { canvas: HTMLCanvasElement; cell: number } | null = null;
+  /** Free blocks of every colour (down) and shade (across), ready to be put down: most of the board is made of them. */
+  private lows(): HTMLCanvasElement {
+    const { cell } = this;
+    if (this.sheet?.cell === cell) return this.sheet.canvas;
+    const w = cell - Math.max(1, Math.round(cell * 0.07));
+    const up = Math.round(cell * LOW);
+    const side = Math.round(up * LEAN);
+    const { canvas, ctx } = makeCanvas((w + side) * (2 * SHADES + 1), (w + up) * PALETTE.length);
+    for (let index = 0; index < PALETTE.length; index++) {
+      for (let k = 0; k <= 2 * SHADES; k++) this.block(ctx, k * (w + side) + side, index * (w + up) + up, w, up, this.shade(index, k - SHADES));
+    }
+    this.sheet = { canvas, cell };
+    return canvas;
+  }
+
+  /** One block standing on the square `w` wide at (x, y). */
+  private block(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, up: number, color: string): void {
+    const f = facesOf(color);
+    const side = Math.round(up * LEAN);
+    this.south(ctx, f.south, x, y, w, w, up, side);
+    this.east(ctx, f.east, x, y, w, up, side);
+    ctx.fillStyle = f.top;
+    ctx.fillRect(x - side, y - up, w, w);
+    if (this.cell < 12) return;
+    const thin = Math.max(1, Math.round(this.cell * 0.05));
+    ctx.fillStyle = f.lit;
+    ctx.fillRect(x - side, y - up, w, thin);
+    ctx.fillRect(x - side, y - up, thin, w);
+  }
+
+  /**
+   * Draws again only what has changed. The board is divided into squares, and in each of them the smallest
+   * box around the changed cells is cleared and laid anew, with every block that reaches into it.
+   */
+  private renew(changed: Iterable<number>, draw: (area: Area) => void): void {
+    const { n, cell } = this;
+    const boxes = new Map<number, Area>();
+    for (const i of changed) {
+      const [x, y] = [i % n, Math.floor(i / n)];
+      const key = (y >> 3) * 8 + (x >> 3);
+      const b = boxes.get(key);
+      if (!b) boxes.set(key, { x0: x, y0: y, x1: x, y1: y });
+      else {
+        b.x0 = Math.min(b.x0, x);
+        b.y0 = Math.min(b.y0, y);
+        b.x1 = Math.max(b.x1, x);
+        b.y1 = Math.max(b.y1, y);
+      }
+    }
+    const ctx = this.land;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    for (const b of boxes.values()) {
+      const left = this.ox + b.x0 * cell - Math.ceil(cell * PEAK * LEAN) - 2;
+      const top = this.oy + b.y0 * cell - Math.ceil(cell * PEAK) - 2;
+      const w = this.ox + (b.x1 + 1) * cell + 2 - left;
+      const h = this.oy + (b.y1 + 1) * cell + 2 - top;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(left, top, w, h);
+      ctx.clip();
+      ctx.clearRect(left, top, w, h);
+      draw({ x0: Math.max(0, b.x0 - 1), y0: Math.max(0, b.y0 - 2), x1: Math.min(n - 1, b.x1 + 1), y1: Math.min(n - 1, b.y1 + 2) });
+      ctx.restore();
+    }
+  }
+
+  /** The face towards the viewer of blocks `w` wide in all and `d` deep. */
+  private south(ctx: CanvasRenderingContext2D, color: string, x: number, y: number, w: number, d: number, up: number, side: number): void {
+    if (up <= 0) return;
+    // A slanted rectangle, not a path: a TV draws hundreds of those together, but paths one by one.
     ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.moveTo(x, y + w);
-    ctx.lineTo(x + w, y + w);
-    ctx.lineTo(x + w - side, y + w - up);
-    ctx.lineTo(x - side, y + w - up);
-    ctx.fill();
+    ctx.setTransform(1, 0, side / up, 1, x, y + d);
+    ctx.fillRect(0, -up, w, up);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
   }
 
   private east(ctx: CanvasRenderingContext2D, color: string, x: number, y: number, w: number, up: number, side: number): void {
+    if (side <= 0) return;
     ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.moveTo(x + w, y);
-    ctx.lineTo(x + w, y + w);
-    ctx.lineTo(x + w - side, y + w - up);
-    ctx.lineTo(x + w - side, y - up);
-    ctx.fill();
+    ctx.setTransform(1, up / side, 0, 1, x + w, y);
+    ctx.fillRect(-side, 0, side, w);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
   }
 
   /** The territory's outline at the height of its top. */
@@ -277,21 +411,30 @@ class PaperView extends View {
     const s: GameState = { ...before, current: result.state.current };
     const cells = new Map(plan.cells.map((c) => [c.cell, c]));
     this.tint(result.state);
+    const moving = new Map<number, { h: number; color: string }>();
+    const phases = new Map<number, number>();
+    let begun = false;
     this.play(plan.total, (ms) => {
-      const moving = new Map<number, { h: number; color: string }>();
+      const changed: number[] = [];
       for (const c of cells.values()) {
         const k = Math.min(1, Math.max(0, (ms - c.at) / CELL_TIME));
-        if (k === 0) continue;
+        if (k === (phases.get(c.cell) ?? 0)) continue;
+        phases.set(c.cell, k);
         moving.set(c.cell, this.rising(k, c.kind, color));
+        changed.push(c.cell);
       }
-      this.clear(this.land);
-      this.blocks(this.land, s, moving);
+      if (begun) this.renew(changed, (area) => this.blocks(this.land, s, moving, undefined, area));
+      else {
+        this.clear(this.land); // the plateau has a new colour
+        this.blocks(this.land, s, moving);
+        begun = true;
+      }
     }, () => this.commit(result.state, result));
   }
 
   /** Overshoots and settles; the cut-off part jumps higher, in white. */
   private rising(k: number, kind: CellKind, color: string): { h: number; color: string } {
-    const peak = kind === 'enclosed' ? 1.35 : 0.95;
+    const peak = kind === 'enclosed' ? PEAK : 0.95;
     const h = k < 0.55 ? LOW + (peak - LOW) * Math.sin((k / 0.55) * (Math.PI / 2)) : HIGH + (peak - HIGH) * (1 - (k - 0.55) / 0.45) ** 2;
     const white = kind === 'enclosed' ? Math.max(0, 1 - k * 1.1) : Math.max(0, 0.5 - k);
     // Few shades, so that the faces' colours can be kept.
@@ -300,16 +443,25 @@ class PaperView extends View {
 
   protected override entrance(s: GameState): void {
     const { n } = this;
+    const grown = new Float32Array(n * n).fill(-1);
+    const rims = makeCanvas(this.width, this.height);
+    for (const p of [0, 1] as const) this.rim(rims.ctx, s, p);
     this.play(700, (ms) => {
       const reach = (ms / 620) * (n + 4);
-      this.clear(this.land);
-      this.blocks(this.land, s, null, (i) => {
+      const changed: number[] = [];
+      for (let i = 0; i < n * n; i++) {
         const x = i % n;
         const y = Math.floor(i / n);
         const k = Math.min(1, Math.max(0, (reach - Math.min(x + y, 2 * (n - 1) - x - y)) / 4));
-        return k * (1 + Math.sin(k * Math.PI) * 1.6);
+        const g = k === 1 ? 1 : k * (1 + Math.sin(k * Math.PI) * 1.6);
+        if (Math.abs(g - grown[i]!) < 1e-6) continue;
+        grown[i] = g;
+        changed.push(i);
+      }
+      this.renew(changed, (area) => {
+        this.blocks(this.land, s, null, (i) => grown[i]!, area);
+        this.land.drawImage(rims.canvas, 0, 0);
       });
-      for (const p of [0, 1] as const) this.rim(this.land, s, p);
     }, () => this.redrawLand(s));
   }
 

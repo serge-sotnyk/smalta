@@ -73,11 +73,11 @@ export function computeLayout(width: number, height: number, colors: number, o: 
     const palette = clamp(rest * 0.28, paletteMin, 110);
     const actor = Math.min((rest - palette) / 2, width * 0.34, 190);
     const spare = (rest - palette - 2 * actor) / 4;
-    const x = left + (w - board) / 2;
+    const x = Math.floor(left + (w - board) / 2); // whole, here and below: a canvas between pixels is blurred
     const menu = clamp(actor * 0.5, 44, 56);
     const y0 = top + spare;
     const yStrip = y0 + actor + g;
-    const yBoard = yStrip + strip + g;
+    const yBoard = Math.floor(yStrip + strip + g);
     const y1 = yBoard + board + g;
     const yPalette = y1 + actor + g + spare;
     return {
@@ -101,9 +101,9 @@ export function computeLayout(width: number, height: number, colors: number, o: 
     const column = Math.max(116, w * 0.16);
     const board = Math.floor(Math.min(h, w - 2 * column - strip - 3 * g));
     const side = (w - board - strip - 3 * g) / 2;
-    const y = top + (h - board) / 2;
+    const y = Math.floor(top + (h - board) / 2);
     const xStrip = left + side + g;
-    const x = xStrip + strip + g;
+    const x = Math.floor(xStrip + strip + g);
     const xRight = x + board + g;
     const menu = 44;
     const actor0 = Math.min(side, h * 0.44, 150);
@@ -131,8 +131,8 @@ export function computeLayout(width: number, height: number, colors: number, o: 
   const palette = clamp(height * 0.12, 60, 126);
   const column = Math.max(130, width * 0.15);
   const board = Math.floor(Math.min(h - palette - g, w - 2 * column - 2 * strip - 4 * g));
-  const y = top + (h - board - palette - g) / 2;
-  const x = (left + right - board) / 2;
+  const y = Math.floor(top + (h - board - palette - g) / 2);
+  const x = Math.floor((left + right - board) / 2);
   const xStrip = x - g - strip;
   const side = xStrip - g - left;
   const xRight = x + board + g;

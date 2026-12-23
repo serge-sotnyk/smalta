@@ -118,7 +118,7 @@ export class App {
 
   private viewOptions() {
     const watching = this.match?.record.sides.every((s) => s.kind === 'bot') ?? false;
-    return { icons: this.settings.icons, still: this.calm.matches, tempo: watching ? PACE[this.settings.pace].tempo : 1 };
+    return { icons: this.settings.icons, still: this.calm.matches, tempo: watching ? PACE[this.settings.pace].tempo : 1, wall: this.wall };
   }
 
   // ---- The game ----
@@ -151,6 +151,8 @@ export class App {
 
   private startMatch(record: GameRecord): void {
     this.match?.destroy();
+    this.view?.destroy(); // otherwise it draws the last game once more for the new screen
+    this.view = null;
     this.held = false;
     const watching = record.sides.every((x) => x.kind === 'bot');
     const match = new Match(record, this.bots, { ...TIMING, botPause: watching ? PACE[this.settings.pace].pause : TIMING.botPause });
@@ -218,6 +220,7 @@ export class App {
     this.view?.destroy();
     this.view = this.skin.view(this.stage, this.viewOptions());
     this.stage.prepend(this.stage.lastElementChild!); // under the HUD
+    this.view.rest(this.stack.length > 0);
     this.view.resize(layout, this.dpr());
     if (!resume) return;
     const { turn } = match;
@@ -295,6 +298,7 @@ export class App {
     this.panel.className = `panel ${top ?? 'none'}`;
     this.panel.hidden = !top;
     this.panel.replaceChildren(...(top ? this.contents(top) : []));
+    this.view?.rest(top !== undefined);
     this.guardHistory();
     if (!top) {
       (document.activeElement as HTMLElement | null)?.blur();
@@ -634,7 +638,7 @@ export class App {
     const dpr = Math.min(this.dpr(), 2);
     this.wall.width = Math.round(w * dpr);
     this.wall.height = Math.round(hgt * dpr);
-    const ctx = this.wall.getContext('2d')!;
+    const ctx = this.wall.getContext('2d', { alpha: false, willReadFrequently: true })!; // opaque: nothing behind it to mix with; by the processor: see `plainCanvas`
     ctx.scale(dpr, dpr);
     this.skin.wall(ctx, w, hgt, this.match ? 'game' : 'home', this.match ? this.layout : null);
   }

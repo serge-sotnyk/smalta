@@ -13,9 +13,14 @@ export const toHex = (c: Rgb): string => '#' + c.map((v) => clampByte(v).toStrin
 
 /** Mixes two colours in sRGB: t = 0 gives `a`, t = 1 gives `b`. */
 export function mix(a: string, b: string, t: number): string {
-  const x = parseHex(a);
-  const y = parseHex(b);
-  return toHex([x[0] + (y[0] - x[0]) * t, x[1] + (y[1] - x[1]) * t, x[2] + (y[2] - x[2]) * t]);
+  // Called thousands of times for one picture, so without arrays; t stays within 0..1.
+  const x = parseInt(a.slice(1), 16);
+  const y = parseInt(b.slice(1), 16);
+  const one = (shift: number): number => {
+    const v = (x >> shift) & 255;
+    return Math.round(v + (((y >> shift) & 255) - v) * t) << shift;
+  };
+  return '#' + (0x1000000 | one(16) | one(8) | one(0)).toString(16).slice(1);
 }
 
 const toLinear = (v: number): number => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);

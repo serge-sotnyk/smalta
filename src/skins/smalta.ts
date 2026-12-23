@@ -6,12 +6,14 @@
 
 import type { GameState, MoveResult, Player } from '../core/engine.ts';
 import { pathOf, type ActorPaint, type Tones } from '../actors/actor.ts';
+import type { Affine } from '../actors/affine.ts';
 import type { Part } from '../actors/cast.ts';
 import type { Layout } from '../ui/layout.ts';
 import { mix } from './color.ts';
 import { noise } from './geometry.ts';
 import { contrast, drawGlyph } from './glyphs.ts';
 import { PALETTES } from './palettes.ts';
+import { bounds, Pictures } from './pictures.ts';
 import { DISPLAY_FONT, fitText, makeCanvas, type Scene, type Skin, type StoneState } from './skin.ts';
 import { View, type CellKind, type ViewOptions } from './view.ts';
 
@@ -91,25 +93,27 @@ function piece(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h
 
 // ---- Figures ----
 
-/** Figures laid from glass. Each shape is a picture kept until its colour or size changes. */
+/** Figures laid from glass. */
 class GlassPaint implements ActorPaint {
   readonly fps = 30;
-  private cache = new Map<Part, { key: string; canvas: HTMLCanvasElement; x: number; y: number; w: number; h: number }>();
+  private readonly pictures = new Pictures<ReturnType<GlassPaint['render']>>();
 
   reset(): void {
-    this.cache.clear();
+    this.pictures.reset();
   }
 
-  part(ctx: CanvasRenderingContext2D, part: Part, m: DOMMatrix, tones: Tones, scale: number): void {
+  begin(gradual: boolean): void {
+    this.pictures.begin(gradual);
+  }
+
+  part(ctx: CanvasRenderingContext2D, part: Part, m: Affine, tones: Tones, scale: number): void {
     const color = tones[part.tone];
-    const key = `${color}/${scale.toFixed(3)}`;
-    let s = this.cache.get(part);
-    if (!s || s.key !== key) this.cache.set(part, (s = { key, ...this.render(part, color, tones.ink, scale) }));
-    ctx.setTransform(m);
+    const s = this.pictures.get(part, color, scale, () => this.render(part, color, tones.ink, scale));
+    ctx.setTransform(...m);
     ctx.drawImage(s.canvas, s.x, s.y, s.w, s.h);
   }
 
-  private render(part: Part, color: string, ink: string, scale: number) {
+  private render(part: Part, color: string, ink: string, scale: number): { canvas: HTMLCanvasElement; x: number; y: number; w: number; h: number } {
     const [x0, y0, x1, y1] = bounds(part.d);
     const pad = 4;
     const [x, y, w, h] = [x0 - pad, y0 - pad, x1 - x0 + 2 * pad, y1 - y0 + 2 * pad];
@@ -137,25 +141,13 @@ class GlassPaint implements ActorPaint {
   }
 }
 
-const boxes = new Map<string, readonly [number, number, number, number]>();
-/** Box around a path; its curves' control points are included, which is enough. */
-export function bounds(d: string): readonly [number, number, number, number] {
-  let box = boxes.get(d);
-  if (!box) {
-    const v = d.match(/-?\d+(\.\d+)?/g)!.map(Number);
-    const xs = v.filter((_, i) => i % 2 === 0);
-    const ys = v.filter((_, i) => i % 2 === 1);
-    boxes.set(d, (box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]));
-  }
-  return box;
-}
-
 // ---- Board ----
 
 class SmaltaView extends View {
   protected readonly bed = MORTAR;
   protected readonly particleColors = [GOLD, '#fff3c4', '#ffd978', ...PALETTE.slice(3, 5), PALETTE[6]];
   protected readonly bannerColors = { fill: '#ffe08a', edge: MORTAR };
+  private readonly rows = new Map<string, HTMLCanvasElement>();
 
   protected drawGround(ctx: CanvasRenderingContext2D, s: GameState): void {
     const size = this.cell * this.n;
@@ -313,18 +305,29 @@ class SmaltaView extends View {
     const count = Math.max(20, 2 * Math.round(long / (thick * 0.8) / 2));
     const step = long / count;
     const gap = Math.max(1, Math.round(thick * 0.08));
-    const chips = (color: (i: number) => string): void => {
-      for (let i = 0; i < count; i++) piece(ctx, i * step + gap / 2, gap, step - gap, thick - 2 * gap, color(i), i + 700, 0.05);
+    // A whole row of chips is a picture: the shares only uncover more or less of it while they move.
+    const chips = (color: string, by: number): void => {
+      const key = `${color}/${long}/${thick}`;
+      let row = this.rows.get(key);
+      if (!row) {
+        const made = makeCanvas(long, thick);
+        row = made.canvas;
+        for (let i = 0; i < count; i++) piece(made.ctx, i * step + gap / 2, gap, step - gap, thick - 2 * gap, vary(color, noise(i, 8), by), i + 700, 0.05);
+        if (this.rows.size > 12) this.rows.clear(); // the screen has been turned
+        this.rows.set(key, row);
+      }
+      ctx.imageSmoothingEnabled = false; // pixel for pixel
+      ctx.drawImage(row, 0, 0);
     };
     const part = (from: number, to: number, color: string): void => {
       ctx.save();
       ctx.beginPath();
       ctx.rect(from, 0, to - from, thick);
       ctx.clip();
-      chips((i) => vary(color, noise(i, 8), 0.1));
+      chips(color, 0.1);
       ctx.restore();
     };
-    chips((i) => vary('#22383b', noise(i, 8), 0.12));
+    chips('#22383b', 0.12);
     part(0, a * long, colors[0]);
     part(long * (1 - b), long, colors[1]);
     // Edges of the two shares, in the players' metals.

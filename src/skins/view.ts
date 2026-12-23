@@ -13,7 +13,7 @@ import { BOT_FIGURES, HUMAN_FIGURES, type FigureId } from '../actors/cast.ts';
 import type { MatchEvent } from '../game/match.ts';
 import type { Rect } from '../ui/layout.ts';
 import { shapePath } from './geometry.ts';
-import type { Skin } from './skin.ts';
+import { makeCanvas, plainCanvas, type Skin } from './skin.ts';
 
 export interface ViewOptions {
   icons: boolean;
@@ -21,6 +21,8 @@ export interface ViewOptions {
   still: boolean;
   /** 1 as usual, 2 twice as fast. */
   tempo: number;
+  /** The painted wall behind the view, with the same top left corner. */
+  wall?: HTMLCanvasElement;
 }
 
 export interface ViewLayout {
@@ -59,8 +61,23 @@ export const figureOf = (side: Side, p: Player): FigureId => (side.kind === 'bot
 const MOVE_TIME = 700;
 /** The board's canvases reach this far beyond the grid, CSS pixels: outlines at the edge are not cut off. */
 export const BLEED = 6;
+/** What lives by itself, the figures and the light, moves 30 times a second; a little less than two frames of 60. */
+const IDLE_TIME = 1000 / 30 - 4;
+/** One breath of the light in or out, ms. */
+const BREATH = 1700;
 /** One cell's change, ms. */
 export const CELL_TIME = 190;
+
+interface Kept {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  owner: Uint8Array;
+  color: string;
+}
+
+/** Side of the picture of a flying bit, pixels, and how much of it the bit takes. */
+const BIT = 48;
+const BIT_SIZE = 20;
 
 export abstract class View {
   protected n = 0;
@@ -74,7 +91,8 @@ export abstract class View {
   protected dpr = 1;
   protected state: GameState | null = null;
   protected readonly root = document.createElement('div');
-  protected readonly ground = this.layer('ground');
+  /** Opaque where there is a wall, with a copy of the wall at its edges: the browser need not draw what is under it. */
+  protected readonly ground: CanvasRenderingContext2D;
   protected readonly land = this.layer('land');
   protected readonly pulse = this.layer('pulse');
   protected readonly hint = this.layer('hint');
@@ -86,9 +104,20 @@ export abstract class View {
   private raf = 0;
   private anim: { start: number; total: number; draw(ms: number): void; end(): void } | null = null;
   private particles: Particle[] = [];
-  private banner: { text: string; x: number; y: number; size: number; start: number } | null = null;
+  private banner: { picture: HTMLCanvasElement; x: number; y: number; size: number; start: number } | null = null;
   private shown: [number, number] = [0, 0]; // the score strip follows the score
   private stripMoving = false;
+  private stripAt = 0;
+  /** The territories as they were last drawn: a move changes only one of them. */
+  private lands: [Kept | null, Kept | null] = [null, null];
+  private was: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null = null; // the old colour, fading out
+  private readonly bits = new Map<string, HTMLCanvasElement>();
+  private frameAt = 0;
+  private lag = 16; // time between the frames of a wave, smoothed, ms
+  private slow = false;
+  private due = 0; // on a slow screen: whose turn it is to be drawn
+  private idleAt = 0; // the last frame that moved the figures and the breathing light
+  private resting = false;
   private preview: MoveResult | null = null;
   private turnOf: Player | null = null;
   private pendingEnd: (() => void) | null = null;
@@ -101,13 +130,24 @@ export abstract class View {
   ) {
     this.root.className = 'view';
     host.append(this.root);
+    this.ground = this.layer('ground', !options.wall);
+    this.root.prepend(this.ground.canvas);
+    for (const ctx of [this.pulse, this.fx, this.sparks]) this.reveal(ctx, false);
   }
 
-  private layer(name: string): CanvasRenderingContext2D {
+  /**
+   * A layer with nothing on it is taken out. A TV lays every one of them over the
+   * screen, empty or not, sixty times a second, and that alone costs it a third of its frames.
+   */
+  private reveal(ctx: CanvasRenderingContext2D, on: boolean): void {
+    ctx.canvas.style.visibility = on ? '' : 'hidden';
+  }
+
+  private layer(name: string, alpha = true): CanvasRenderingContext2D {
     const canvas = document.createElement('canvas');
     canvas.className = `layer ${name}`;
     this.root.append(canvas);
-    return canvas.getContext('2d')!;
+    return canvas.getContext('2d', { alpha })!;
   }
 
   // ---- What a skin draws ----
@@ -220,7 +260,8 @@ export abstract class View {
   setOptions(options: ViewOptions): void {
     const redraw = options.icons !== this.options.icons;
     const still = options.still !== this.options.still;
-    this.options = options;
+    const { wall } = this.options;
+    this.options = wall ? { wall, ...options } : options;
     if (still) {
       for (const a of this.actors ?? []) a.still = options.still;
       this.placeActors();
@@ -231,6 +272,12 @@ export abstract class View {
       this.redraw();
     }
     this.wake();
+  }
+
+  /** Under a menu nothing moves: nobody sees it, and the menu has the whole processor. */
+  rest(on: boolean): void {
+    this.resting = on;
+    if (!on) this.wake();
   }
 
   /** The cell under a point of the page; -1 outside the board. */
@@ -301,6 +348,8 @@ export abstract class View {
     this.particles = [];
     this.banner = null;
     this.clear(this.sparks);
+    this.reveal(this.sparks, false);
+    this.reveal(this.fx, false);
     this.state = state;
     this.n = state.n;
     const total = state.n * state.n;
@@ -328,8 +377,12 @@ export abstract class View {
   protected redraw(): void {
     const s = this.state!;
     this.placeGrid(this.width, this.height);
-    this.clear(this.ground);
-    this.drawGround(this.ground, s);
+    this.lands = [null, null];
+    this.was = null;
+    this.paintWall();
+    const { canvas, ctx } = plainCanvas(this.width, this.height);
+    this.drawGround(ctx, s);
+    this.ground.drawImage(canvas, 0, 0);
     this.redrawLand(s);
     this.clear(this.fx);
     this.showPulse();
@@ -337,10 +390,33 @@ export abstract class View {
     this.paintStrip();
   }
 
+  /** What is behind the board, copied so that the ground has no see-through places. */
+  private paintWall(): void {
+    const { ground, layout } = this;
+    const { wall } = this.options;
+    this.clear(ground);
+    if (!layout || !wall || wall.clientWidth === 0) return;
+    const k = wall.width / wall.clientWidth;
+    const x = layout.board.x - BLEED;
+    const y = layout.board.y - BLEED;
+    ground.drawImage(wall, x * k, y * k, (this.width / this.dpr) * k, (this.height / this.dpr) * k, 0, 0, this.width, this.height);
+  }
+
   protected redrawLand(s: GameState): void {
     this.clear(this.land);
-    for (const p of [0, 1] as const) this.drawLand(this.land, s, p, this.color(s.current[p]));
+    for (const p of [0, 1] as const) this.land.drawImage(this.keptLand(s, p), 0, 0);
     this.tint(s);
+  }
+
+  private keptLand(s: GameState, p: Player): HTMLCanvasElement {
+    const color = this.color(s.current[p]);
+    const old = this.lands[p];
+    if (old && old.color === color && s.owner.every((o, i) => (o === p + 1) === (old.owner[i] === p + 1))) return old.canvas;
+    const { canvas, ctx } = old ?? makeCanvas(this.width, this.height);
+    this.clear(ctx);
+    this.drawLand(ctx, s, p, color);
+    this.lands[p] = { canvas, ctx, owner: s.owner, color };
+    return canvas;
   }
 
   /** The figures put on the colours of their territories. */
@@ -355,7 +431,15 @@ export abstract class View {
 
   private showPulse(p: Player | null = this.turnOf): void {
     this.clear(this.pulse);
-    if (p !== null && this.state) this.drawPulse(this.pulse, this.state, p);
+    const on = p !== null && this.state !== null;
+    if (on) this.drawPulse(this.pulse, this.state!, p);
+    this.breathe(performance.now());
+    this.reveal(this.pulse, on);
+  }
+
+  /** The light around the player to move. In step with the figures, so that the screen is put together once for both. */
+  private breathe(now: number): void {
+    this.pulse.canvas.style.opacity = (this.options.still ? 0.7 : 0.535 - 0.415 * Math.cos((now / BREATH) * Math.PI)).toFixed(3);
   }
 
   private showHint(p: Player): void {
@@ -413,8 +497,10 @@ export abstract class View {
     const s = result.state;
     this.state = s;
     this.clear(this.pulse);
+    this.reveal(this.pulse, false);
     this.preview = null;
     this.hint.canvas.classList.remove('on');
+    if (!this.stripMoving) this.stripAt = performance.now();
     this.stripMoving = true;
 
     const total = s.n * s.n;
@@ -452,14 +538,18 @@ export abstract class View {
     // The old shape in the new colour at once; the old colour fades out above it.
     const recoloured: GameState = { ...before, current: result.state.current };
     this.redrawLand(recoloured);
-    const shape = this.owned(before, player);
     const { fx } = this;
+    this.finish();
+    const { canvas: shape, ctx } = (this.was ??= makeCanvas(this.width, this.height));
+    this.clear(ctx);
+    ctx.fillStyle = old;
+    ctx.fill(this.owned(before, player));
+    this.reveal(fx, true);
     this.play(plan.total, (ms) => {
       this.clear(fx);
       if (ms < 170) {
         fx.globalAlpha = 1 - ms / 170;
-        fx.fillStyle = old;
-        fx.fill(shape);
+        fx.drawImage(shape, 0, 0);
         fx.globalAlpha = 1;
       }
       for (const c of plan.cells) {
@@ -468,6 +558,7 @@ export abstract class View {
     }, () => {
       this.commit(result.state, result);
       this.clear(fx);
+      this.reveal(fx, false);
     });
   }
 
@@ -504,11 +595,14 @@ export abstract class View {
     const cells = new Set([...r.captured, ...r.enclosed]);
     if (cells.size === 0) return;
     this.clear(this.fx);
+    this.reveal(this.fx, true);
     this.fx.strokeStyle = this.bannerColors.fill;
     this.fx.lineWidth = Math.max(2, this.cell * 0.14);
     this.fx.stroke(this.path((i) => cells.has(i)));
     this.later(700, () => {
-      if (!this.anim) this.clear(this.fx);
+      if (this.anim) return;
+      this.clear(this.fx);
+      this.reveal(this.fx, false);
     });
   }
 
@@ -517,6 +611,7 @@ export abstract class View {
     const { fx, n, cell } = this;
     const { canvas } = this.ground;
     canvas.classList.add('hidden');
+    this.reveal(fx, true);
     this.play(620, (ms) => {
       canvas.classList.remove('hidden');
       this.clear(fx);
@@ -533,6 +628,7 @@ export abstract class View {
     }, () => {
       canvas.classList.remove('hidden');
       this.clear(fx);
+      this.reveal(fx, false);
     });
   }
 
@@ -556,14 +652,43 @@ export abstract class View {
     const share = r.enclosed.length / (this.n * this.n);
     if (r.enclosed.length < 3) return this.wake(); // a tile or two: only a glint
     const mean = (f: (c: number) => number): number => r.enclosed.reduce((sum, c) => sum + f(c), 0) / r.enclosed.length;
+    const size = this.width * (0.075 + 0.085 * Math.min(1, share / 0.07));
     this.banner = {
-      text: `+${r.enclosed.length}`,
+      picture: this.writing(`+${r.enclosed.length}`, size),
       x: mean((c) => this.x(c)) + this.cell / 2,
       y: mean((c) => this.y(c)) + this.cell / 2,
-      size: this.width * (0.075 + 0.085 * Math.min(1, share / 0.07)),
+      size,
       start: performance.now(),
     };
     this.wake();
+  }
+
+  private writing(text: string, size: number): HTMLCanvasElement {
+    const font = `${size}px 'Dela Gothic One', sans-serif`;
+    this.sparks.font = font;
+    const { canvas, ctx } = makeCanvas(this.sparks.measureText(text).width + size * 0.3, size * 1.4);
+    ctx.font = font;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = size * 0.2;
+    ctx.strokeStyle = this.bannerColors.edge;
+    ctx.strokeText(text, canvas.width / 2, canvas.height / 2);
+    ctx.fillStyle = this.bannerColors.fill;
+    ctx.fillText(text, canvas.width / 2, canvas.height / 2);
+    return canvas;
+  }
+
+  /** The picture of a flying bit. */
+  private bit(color: string): HTMLCanvasElement {
+    let picture = this.bits.get(color);
+    if (!picture) {
+      const { canvas, ctx } = makeCanvas(BIT, BIT);
+      ctx.translate(BIT / 2, BIT / 2);
+      this.drawParticle(ctx, BIT_SIZE, color);
+      this.bits.set(color, (picture = canvas));
+    }
+    return picture;
   }
 
   private spark(x: number, y: number, power = 1): void {
@@ -610,20 +735,44 @@ export abstract class View {
   private readonly tick = (now: number): void => {
     this.raf = 0;
     const { anim } = this;
+    const passed = now - this.frameAt;
+    this.frameAt = now;
+    if (anim && passed < 200) this.lag += (passed - this.lag) * 0.06;
+    if (this.lag > 22) this.slow = true;
     if (anim) {
       const ms = Math.max(0, now - anim.start) * this.options.tempo;
       if (ms >= anim.total) this.finish();
       else anim.draw(ms);
     }
     if (this.particles.length > 0 || this.banner) this.drawSparks(now);
-    if (this.stripMoving) this.moveStrip();
-    for (const a of this.actors ?? []) a.frame(now);
-    if (!this.options.still || this.anim || this.particles.length > 0 || this.banner || this.stripMoving) this.wake();
+    if (anim && this.slow) this.takeTurns(now);
+    else {
+      if (this.stripMoving) this.moveStrip(now);
+      this.idle(now);
+    }
+    if ((!this.options.still && !this.resting) || this.anim || this.particles.length > 0 || this.banner || this.stripMoving) this.wake();
   };
+
+  /** What lives by itself. */
+  private idle(now: number): void {
+    if (!this.resting && now - this.idleAt >= IDLE_TIME) {
+      this.idleAt = now;
+      for (const a of this.actors ?? []) a.frame(now);
+      if (!this.options.still) this.breathe(now);
+    }
+  }
+
+  /** While a wave runs on a slow screen, each frame has time for one more thing: a figure, the other one or the score. */
+  private takeTurns(now: number): void {
+    this.due = (this.due + 1) % 3;
+    if (this.due < 2) this.actors?.[this.due as Player].frame(now);
+    else if (this.stripMoving) this.moveStrip(now);
+  }
 
   private drawSparks(now: number): void {
     const ctx = this.sparks;
     this.clear(ctx);
+    this.reveal(ctx, true);
     this.particles = this.particles.filter((q) => now < q.born + q.life);
     const gravity = this.width * 0.0000009;
     for (const q of this.particles) {
@@ -633,7 +782,8 @@ export abstract class View {
       ctx.setTransform(1, 0, 0, 1, q.x + q.vx * t, q.y + q.vy * t + gravity * t * t);
       ctx.rotate(q.spin * t);
       ctx.globalAlpha = 1 - k * k;
-      this.drawParticle(ctx, q.size * (1 - k * 0.4), q.color);
+      const side = (q.size * (1 - k * 0.4) * BIT) / BIT_SIZE;
+      ctx.drawImage(this.bit(q.color), -side / 2, -side / 2, side, side);
     }
     ctx.globalAlpha = 1;
     const { banner } = this;
@@ -641,30 +791,29 @@ export abstract class View {
       const t = (now - banner.start) / 1250;
       if (t >= 1) this.banner = null;
       else {
-        const size = banner.size * Math.min(1, 0.3 + t * 7) * (t < 0.14 ? 1.12 : 1);
+        const grown = Math.min(1, 0.3 + t * 7) * (t < 0.14 ? 1.12 : 1);
+        const size = banner.size * grown;
+        const [w, h] = [banner.picture.width * grown, banner.picture.height * grown];
         ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.font = `${size}px 'Dela Gothic One', sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        const half = ctx.measureText(banner.text).width / 2 + size * 0.1;
+        const half = w / 2 - size * 0.05;
         const x = Math.max(half, Math.min(this.width - half, banner.x));
         const y = Math.max(size * 0.6, Math.min(this.height - size * 0.6, banner.y)) - t * this.height * 0.03;
         ctx.globalAlpha = t < 0.75 ? 1 : (1 - t) * 4;
-        ctx.lineJoin = 'round';
-        ctx.lineWidth = size * 0.2;
-        ctx.strokeStyle = this.bannerColors.edge;
-        ctx.strokeText(banner.text, x, y);
-        ctx.fillStyle = this.bannerColors.fill;
-        ctx.fillText(banner.text, x, y);
+        ctx.drawImage(banner.picture, x - w / 2, y - h / 2, w, h);
         ctx.globalAlpha = 1;
       }
     }
-    if (this.particles.length === 0 && !this.banner) this.clear(ctx);
+    if (this.particles.length === 0 && !this.banner) {
+      this.clear(ctx);
+      this.reveal(ctx, false);
+    }
   }
 
-  private moveStrip(): void {
+  private moveStrip(now: number): void {
     const s = this.state;
     if (!s) return;
+    const step = 1 - Math.exp(-Math.min(100, now - this.stripAt) / 95);
+    this.stripAt = now;
     const total = s.n * s.n;
     let moving = false;
     for (const p of [0, 1] as const) {
@@ -672,7 +821,7 @@ export abstract class View {
       const d = to - this.shown[p];
       if (Math.abs(d) < 0.001 || this.options.still) this.shown[p] = to;
       else {
-        this.shown[p] += d * 0.16;
+        this.shown[p] += d * step;
         moving = true;
       }
     }

@@ -40,13 +40,36 @@ Short notes on choices that are not obvious from the code.
   the sounds and CSS section, so the menus change with it.
   - *Smalta*: glass, seen from above. The main one.
   - *Stitches*: cross-stitch on linen, territories in satin stitch edged with a cord. The figures are drawn small and
-    turned into stitches of a few fixed threads, at 12 frames a second; only the stitches that changed are drawn again.
+    turned into stitches of a few fixed threads, at 12 frames a second: one dot a stitch, enlarged, under one picture of
+   the threads' light and shade.
   - *Paper*: pseudo-3D. Free tiles are low blocks, territories rise above them, the captured blocks jump up. An oblique
     projection (the top of a block is its own square shifted, not squeezed) keeps every tile a full-size target.
 - Everything is Canvas 2D: no skin needed WebGL, and old TVs are slow at starting it.
 - The skin lab (`skins.html`) plays a recorded game through the same `View` and `Hud` as the game itself, whole screens
   side by side, not only the boards: a skin has to work together with its palette, numbers and figures. The games are
   stored as seed and moves (`src/lab/games.ts`).
+
+## Speed on a TV
+
+Measured on a Xiaomi TV of 2019 (four slow cores, Mali-470, 1.8 GB, WebView 138), a 32×32 game of two bots, frames a
+second before and after: Smalta 30 → 52, Stitches 21 → 53, Paper 11 → 41. The look is the same on every device: nothing is
+simplified for slow ones. What made the difference, in this order:
+
+- An empty canvas costs as much as a full one: the TV lays it over the screen every time. So layers with nothing on them
+  are hidden (`reveal`), the wall is opaque, and so is the ground, with a copy of the wall at its edges.
+- The light around the player's territory breathes from the same 30-a-second clock as the figures. As a CSS animation it
+  made the browser put the whole screen together 60 times a second.
+- Paths are drawn one by one, rectangles and pictures all at once. The sides of the paper blocks are slanted rectangles
+  (`setTransform` + `fillRect`), free blocks and figure parts are ready pictures, and a wave redraws only what changed.
+- `fillStyle` with a pattern on a layer that changes stops everything for 150 ms, so stitched cells are cut out of a
+  ready cloth (`Threads.patch`).
+- A figure changes colour part by part within a few frames (`Pictures`), because all of it at once takes 90 ms.
+- If the frames of a wave come slower than 45 a second, the figures and the score strip take turns: one of them a frame.
+- The board has whole-pixel coordinates: a canvas between two pixels is blurred, and slower to draw.
+- What is left: starting a game holds the TV for about a second while the wall and the board are laid.
+
+To measure: `adb reverse` the dev server's port to the TV and open the game in a WebView that allows debugging. The
+numbers of a desktop browser, even throttled, say nothing about a TV: its processor waits for the graphics chip.
 
 ## Colours
 

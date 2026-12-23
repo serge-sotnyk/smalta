@@ -177,7 +177,7 @@ export class Lab {
     const root = h('section.sample', { 'data-skin': skin.id, 'aria-label': name }, wall, stage, link);
     skin.palette.forEach((c, i) => root.style.setProperty(`--c${i}`, c));
     this.row.append(root);
-    const view = skin.view(stage, this.viewOptions());
+    const view = skin.view(stage, { ...this.viewOptions(), wall });
     stage.append(hud.root);
     return { skin, root, wall, stage, hud, view };
   }
@@ -209,7 +209,7 @@ export class Lab {
       s.root.dataset.kind = layout.kind;
       s.wall.width = Math.round(width * Math.min(dpr, 2));
       s.wall.height = Math.round(height * Math.min(dpr, 2));
-      const ctx = s.wall.getContext('2d')!;
+      const ctx = s.wall.getContext('2d', { alpha: false })!;
       ctx.scale(Math.min(dpr, 2), Math.min(dpr, 2));
       s.skin.wall(ctx, width, height, 'game', layout);
       s.hud.place(layout);

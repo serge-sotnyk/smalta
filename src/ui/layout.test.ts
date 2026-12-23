@@ -15,6 +15,7 @@ describe('game screen layout', () => {
     for (const colors of [6, 8]) {
       it(`${w}×${h}${tv ? ' TV' : ''}, ${colors} colours: everything is visible and nothing overlaps`, () => {
         const l = computeLayout(w, h, colors, { tv });
+        expect([l.board.x, l.board.y].every(Number.isInteger), 'the board on whole pixels').toBe(true);
         const rects = Object.entries({
           board: l.board, actor0: l.actors[0], actor1: l.actors[1], info0: l.info[0], info1: l.info[1], score: l.score, palette: l.palette, menu: l.menu,
         });

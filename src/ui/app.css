@@ -73,23 +73,16 @@ button {
   visibility: hidden;
 }
 .layer.hint {
+  visibility: hidden;
   opacity: 0;
-  transition: opacity 0.11s;
+  transition: opacity 0.11s, visibility 0.11s;
 }
 .layer.hint.on {
+  visibility: visible;
   opacity: 1;
 }
 .layer.pulse {
-  animation: breathe 1.7s ease-in-out infinite alternate;
-}
-@keyframes breathe {
-  from { opacity: 0.12; }
-  to { opacity: 0.95; }
-}
-.still .layer.pulse,
-.calm .layer.pulse {
-  animation: none;
-  opacity: 0.7;
+  will-change: opacity;
 }
 
 .board-touch {
@@ -381,7 +374,22 @@ button {
   align-self: stretch;
 }
 .transport .line {
-  min-width: 60%;
+  width: 100%;
+  max-width: 24em;
+}
+.transport .button {
+  flex: 1 0 auto;
+}
+/* Without its caption the row needs no room for it; the four speeds are equally wide. */
+.transport .choice {
+  flex: 1 0 12em;
+  padding: 0.2em 0.35em;
+}
+.transport .option {
+  flex: 1 1 0;
+}
+[data-kind='low'] .transport .line > * {
+  flex: 0 0 auto;
 }
 .transport .caption {
   display: none;

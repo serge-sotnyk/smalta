@@ -48,6 +48,17 @@ export function fitText(ctx: CanvasRenderingContext2D, text: string, w: number, 
   return Math.floor(Math.min((w / Math.max(1, ctx.measureText(text).width)) * 100, h * 1.12));
 }
 
+/**
+ * A canvas drawn by the processor. Thousands of small shapes at once take a TV's
+ * graphics chip half a second; for pictures that are drawn once and stay it is the slower way.
+ */
+export function plainCanvas(w: number, h: number): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } {
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.ceil(w));
+  canvas.height = Math.max(1, Math.ceil(h));
+  return { canvas, ctx: canvas.getContext('2d', { willReadFrequently: true })! };
+}
+
 export function makeCanvas(w: number, h: number): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } {
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.ceil(w));
