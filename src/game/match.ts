@@ -3,7 +3,7 @@
 // reported as an event, and skins, the score, sound and storage listen.
 
 import { applyMove, legalColors, winner, type GameState, type MoveResult, type Player } from '../core/engine.ts';
-import { openingState, replay, type BotLevel, type GameRecord } from '../core/record.ts';
+import { replay, type BotLevel, type GameRecord } from '../core/record.ts';
 
 export type Outcome = Player | 'draw';
 
@@ -198,22 +198,4 @@ export class Match {
     if (this.paused) this.ready = color;
     else this.apply(color);
   }
-}
-
-/** Plays a finished record's moves as events, for the skin lab: the same events a live game gives. */
-export function eventsOf(record: GameRecord): MatchEvent[] {
-  let state = openingState(record);
-  const events: MatchEvent[] = [
-    { type: 'start', state, record: { ...record, moves: [] }, resumed: false },
-    { type: 'turn', player: state.turn, state, human: false },
-  ];
-  for (const color of record.moves) {
-    const result = applyMove(state, color);
-    events.push({ type: 'move', player: state.turn, color, before: state, result, human: false });
-    state = result.state;
-    const outcome = winner(state);
-    if (outcome === null) events.push({ type: 'turn', player: state.turn, state, human: false });
-    else events.push({ type: 'end', outcome, state });
-  }
-  return events;
 }

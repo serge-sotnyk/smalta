@@ -17,4 +17,6 @@ Why things are the way they are: `docs/decisions.md` (add a short entry for ever
 ## Checks
 
 - `npm test`, `npm run build` (includes the type check).
+- `npm run e2e` after a build, when screens, controls or skins changed (`-- remote touch` runs a part). Look at the
+  screenshots in `.e2e/` too.
 - `npm run tournament` after any change to `src/core/` (compare with the table in `docs/decisions.md`).

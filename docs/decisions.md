@@ -40,7 +40,7 @@ Short notes on choices that are not obvious from the code.
   the sounds and CSS section, so the menus change with it.
   - *Smalta*: glass, seen from above. The main one.
   - *Stitches*: cross-stitch on linen, territories in satin stitch edged with a cord. The figures are drawn small and
-    turned into stitches, at 12 frames a second, as if by hand.
+    turned into stitches of a few fixed threads, at 12 frames a second; only the stitches that changed are drawn again.
   - *Paper*: pseudo-3D. Free tiles are low blocks, territories rise above them, the captured blocks jump up. An oblique
     projection (the top of a block is its own square shifted, not squeezed) keeps every tile a full-size target.
 - Everything is Canvas 2D: no skin needed WebGL, and old TVs are slow at starting it.
@@ -83,3 +83,14 @@ Short notes on choices that are not obvious from the code.
   ending, and silence between them, a third of the time or so. The tests hold it to "few notes and enough silence".
 - The levels were set by rendering offline and measuring (nothing clips; the music lies about 12 dB under the effects at
   the usual volumes), not by ear.
+
+## Publishing
+
+- The service worker takes the whole build into one cache before it is used, so a page never mixes two versions. It
+  matches with `ignoreVary`: a server that answers `Vary: Origin` (Vite's preview does) would otherwise hide the cached
+  module scripts from the page, and the game would not start offline.
+- The icons and the TV banner are drawn by the main skin itself (`tools/icons/`) and committed, so CI needs no browser.
+- The orientation is not locked anywhere: the layout has a form for upright, for wide and for low screens.
+- The Android app tells the page that it is on a television (`?tv=1`, from `UiModeManager`); in a browser it is guessed
+  from the browser's name.
+- `npm run e2e` checks the built site, not the sources: it needs Chrome, so it is run by hand and not in CI.

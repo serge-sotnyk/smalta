@@ -3,7 +3,7 @@ import { legalColors, winner, type GameState } from '../core/engine.ts';
 import { parseRecord, replay, type BotLevel, type GameRecord } from '../core/record.ts';
 import { BotClient, type WorkerLike } from './bot-client.ts';
 import { solve, type BotRequest } from './bot-solve.ts';
-import { eventsOf, Match, TIMING, type BotPlayer, type MatchEvent } from './match.ts';
+import { Match, TIMING, type BotPlayer, type MatchEvent } from './match.ts';
 
 const record = (over: Partial<GameRecord> = {}): GameRecord => ({
   version: 1, seed: 5, n: 8, colors: 7, first: 0, sides: [{ kind: 'human' }, { kind: 'bot', level: 1 }], moves: [], ...over,
@@ -81,14 +81,15 @@ describe('match', () => {
     expect(again.match.state).toEqual(match.state);
   });
 
-  it('two bots play to the end, and the record replays as the same events', async () => {
+  it('two bots play to the end, and the record replays to the same position', async () => {
     const greedy: BotPlayer = { choose: (s, level, r) => Promise.resolve(answerOf(s, level, r)), cancel: () => undefined };
     const { match, events } = watch(record({ sides: [{ kind: 'bot', level: 1 }, { kind: 'bot', level: 0 }] }), greedy);
     await vi.advanceTimersByTimeAsync(200_000);
     expect(match.over).toBe(true);
-    expect(winner(replay(match.record))).toBe(match.outcome);
-    const plain = (list: MatchEvent[]) => list.filter((e) => e.type === 'move' || e.type === 'end');
-    expect(plain(eventsOf(match.record))).toEqual(plain(events));
+    expect(replay(match.record)).toEqual(match.state);
+    expect(winner(match.state)).toBe(match.outcome);
+    expect(events.filter((e) => e.type === 'move')).toHaveLength(match.record.moves.length);
+    expect(events[events.length - 1]!.type).toBe('end');
   });
 });
 
