@@ -1,0 +1,80 @@
+/* What the interface is made of in each skin. */
+
+/* ---- Smalta: glass set into a dark wall ---- */
+[data-skin='smalta'] {
+  --text: #f3f0e5;
+  --muted: #a9bcb8;
+  --accent: #ffcb01;
+  --focus: #fffbe9;
+  --tag: #0b1113;
+  --tag-text: #ffe9a8;
+  --veil: rgba(9, 17, 19, 0.93);
+  --bar: #20393c;
+  --bar-text: #f3f0e5;
+  --cut-a: polygon(0.5% 6%, 99.2% 0, 100% 93%, 1% 100%);
+  --cut-b: polygon(0 0, 98.8% 5%, 99.6% 100%, 0.7% 95%);
+}
+[data-skin='smalta'] .button::before,
+[data-skin='smalta'] .button::after,
+[data-skin='smalta'] .choice::before,
+[data-skin='smalta'] .choice::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  clip-path: var(--cut-a);
+}
+[data-skin='smalta'] .button::before {
+  background: linear-gradient(#ffffff2e 0 9%, #ffffff00 9% 91%, #0000004d 91%), var(--bar);
+}
+[data-skin='smalta'] .choice::before {
+  background: #101f22e6;
+  clip-path: var(--cut-b);
+}
+[data-skin='smalta'] .button.primary {
+  --bar: #ffcb01;
+  color: #1a1408;
+}
+/* The focus: a bright rim of light around the piece. */
+[data-skin='smalta'] .button::after,
+[data-skin='smalta'] .choice::after {
+  z-index: -2;
+  top: -0.28em;
+  right: -0.28em;
+  bottom: -0.28em;
+  left: -0.28em;
+  background: var(--focus);
+  opacity: 0;
+}
+[data-skin='smalta'] .button:focus::after,
+[data-skin='smalta'] .choice:focus::after,
+[data-skin='smalta'] .choice:focus-within::after {
+  opacity: 1;
+}
+[data-skin='smalta'] .option {
+  color: var(--muted);
+}
+[data-skin='smalta'] .option.on {
+  color: #0c1a1f;
+  background: linear-gradient(#ffffff80 0 8%, #ffffff00 8% 92%, #00000040 92%), #44d7fb;
+  clip-path: polygon(1.5% 4%, 98% 0, 100% 95%, 0 100%);
+}
+[data-skin='smalta'] .menu-button {
+  background: #16292ccc;
+  clip-path: polygon(3% 0, 100% 6%, 96% 100%, 0 95%);
+}
+[data-skin='smalta'] .token i {
+  clip-path: polygon(4% 6%, 96% 0, 100% 94%, 0 100%);
+  box-shadow: inset 0.4em 0.4em 0 #ffffff59, inset -0.4em -0.4em 0 #00000059;
+}
+[data-skin='smalta'] .cast figcaption {
+  padding: 0.3em 0.7em;
+  background: #0b1113d9;
+  clip-path: polygon(1% 0, 99% 4%, 100% 97%, 0 100%);
+}
+[data-skin='smalta'] .cast span {
+  color: var(--muted);
+}

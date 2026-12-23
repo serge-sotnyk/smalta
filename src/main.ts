@@ -1,18 +1,12 @@
-// Stage 1 placeholder: two bots play on a bare board.
-import { applyMove, winner } from './core/engine.ts';
-import { BOTS } from './core/bots.ts';
-import { moveRng, openingState, type GameRecord } from './core/record.ts';
+import './ui/fonts.css';
+import './ui/app.css';
+import './ui/skins.css';
+import { App } from './ui/app.ts';
 
-const record: GameRecord = { version: 1, seed: 1, n: 16, colors: 7, first: 0, sides: [{ kind: 'bot', level: 4 }, { kind: 'bot', level: 1 }], moves: [] };
-const ctx = (document.getElementById('board') as HTMLCanvasElement).getContext('2d')!;
-let state = openingState(record);
-const timer = setInterval(() => {
-  state.owner.forEach((owner, i) => {
-    ctx.fillStyle = `hsl(${(owner ? state.current[owner - 1]! : state.cells[i]!) * 51} 70% ${owner ? 50 : 70}%)`;
-    ctx.fillRect((i % 16) * 32, Math.floor(i / 16) * 32, owner ? 32 : 30, owner ? 32 : 30);
-  });
-  if (winner(state) !== null) return clearInterval(timer);
-  const color = (state.turn === 0 ? BOTS.influence : BOTS.greedy)(state, moveRng(record));
-  record.moves.push(color);
-  state = applyMove(state, color).state;
-}, 300);
+const app = new App(document.getElementById('app')!);
+// The title is drawn with the game's font, so wait for it, but not for long.
+const fonts = ['Dela Gothic One', 'Commissioner'].map((f) => document.fonts.load(`20px '${f}'`, 'Аa1'));
+void Promise.race([Promise.all(fonts), new Promise((r) => setTimeout(r, 1500))]).then(() => app.start());
+
+// For looking at the state of the game from the browser's console.
+if (import.meta.env.DEV) Object.assign(window, { app });

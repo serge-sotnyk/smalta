@@ -16,3 +16,43 @@ Short notes on choices that are not obvious from the code.
   | 32×32 | 30 | 100% | 83% | 87% | 90% | 70% |
 
   On 8×8 level 4 is weaker than level 3: the corners are too small to be worth cutting off. Known, left as it is.
+
+## The idea of the look
+
+- **Two waves from two corners.** The game is two colours spreading from opposite corners, so everything is built of
+  rings around those corners: the wall behind the title and the board, the ripples inside a territory, the entrance of
+  the tiles, the score strip that fills from both ends towards a gold stud at the half.
+- **Material.** Free tiles are cut glass with mortar between them; a territory is glass melted into one pour, held by a
+  metal wire (gold: player 1, silver: player 2). "Many pieces" against "one shape" is what tells ownership at a glance,
+  even next to a free tile of the same colour.
+- **The rivals are animals whose coat is the colour of their territory**, so the figure shows the current colour too.
+  People are a cat and a goat. Bots have the figure of their way of playing: Crow (*ґава*; in Ukrainian "to catch
+  crows" is to daydream) moves at random; Hamster grabs the most; Owl counts ahead; Crab snips corners off; Fox gets
+  there first; Dragon (*Змій*) is a fox with three heads, one per move of lookahead.
+- Other skins keep the shapes and the idea and change the material: thread on linen, paper on a cutting mat. The
+  figures are one set of flat shapes on joints; each skin renders them in its own material.
+- Fonts: Dela Gothic One (heavy letters take a mosaic fill well) and Commissioner; both OFL, Latin and Cyrillic subsets.
+
+## Colours
+
+- The palettes were found by simulated annealing over the smallest CIEDE2000 distance between any two colours, at once
+  for normal vision, protanopia, deuteranopia and tritanopia (Machado 2009), with each hue held to its own range.
+  `src/skins/palettes.test.ts` keeps the result: at least 25 for normal vision and 15 for the others with 8 colours.
+- Games with 6 or 7 colours use the first ones, which are the farthest apart.
+
+## Screen and controls
+
+- The layout is one pure function (`src/ui/layout.ts`) tested on 17 screen sizes for "all visible, no overlap".
+- Player 1 stands by the top left corner of the board and player 2 by the bottom right one on every screen. The score
+  strip fills from the same sides, so the half mark in the middle is the finish for both.
+- The person always is player 1. Who moves first is drawn anew for every game, on the same board too.
+- The result takes the palette's place, so the final board stays in sight.
+- Touch on the board: the second tap may land on any tile that the preview lights up in that colour, not only on the
+  very same group. With 11 px tiles a finger often lands next door, and the move is the same anyway. A tap on another
+  reachable group shows that group instead of only hiding the first.
+- With a remote the capture of the chosen colour is shown by itself once the other player's move has settled, and OK
+  without anything shown first shows. So no move is made blindly.
+- Presses in the first 0.22 s of a person's turn are ignored: they were meant for the turn before (two people with one
+  remote).
+- A bot's move comes 0.8 s after the person's (the task asks for at least 0.5 s): the wave of the person's move takes up
+  to 0.7 s and should be seen to the end.

@@ -1,0 +1,217 @@
+// One figure on the screen: its mood, its pose and its canvas. What it is
+// made of comes from the skin's ActorPaint.
+
+import { mix } from '../skins/color.ts';
+import { FIGURES, type Eye, type FigureId, type Mouth, type Part, type Tone } from './cast.ts';
+import { ease, matrices, REST, target, type Mood, type Pose } from './pose.ts';
+
+export type Tones = Record<Tone, string>;
+
+/** Colours of a figure whose player holds `coat`; `ink` and `cream` belong to the skin. */
+export function tonesOf(coat: string, ink: string, cream: string, gold: string): Tones {
+  return { coat, dark: mix(coat, ink, 0.38), light: mix(coat, cream, 0.42), cream, gold, rose: '#d9777a', ink };
+}
+
+export interface ActorPaint {
+  /** Draws one shape; `m` places it on the canvas. */
+  part(ctx: CanvasRenderingContext2D, part: Part, m: DOMMatrix, tones: Tones, scale: number): void;
+  /** Overrides the drawing of the whole figure (thread: everything becomes stitches). */
+  figure?(ctx: CanvasRenderingContext2D, size: number, draw: (ctx: CanvasRenderingContext2D, size: number) => void): void;
+  /** Frames per second that suit the material. */
+  fps: number;
+  /** Clears cached pictures: the size or colours changed. */
+  reset?(): void;
+}
+
+const paths = new Map<string, Path2D>();
+export function pathOf(part: Part): Path2D {
+  let path = paths.get(part.d);
+  if (!path) paths.set(part.d, (path = new Path2D(part.d)));
+  return path;
+}
+
+/** A mirrored copy of every part with a twin, on its own joint, right after the original. */
+export function expand(parts: readonly Part[]): { part: Part; joint: string; flip: boolean }[] {
+  return parts.flatMap((part) => [
+    { part, joint: part.joint, flip: false },
+    ...(part.twin ? [{ part, joint: part.twin, flip: true }] : []),
+  ]);
+}
+
+function drawEye(ctx: CanvasRenderingContext2D, eye: Eye, p: Pose, tones: Tones, side: number, blink: number): void {
+  const { x, y, r } = eye;
+  const lid = Math.min(1, Math.max(blink, (eye.lid ?? 0) + p.lid + Math.max(0, p.brow) * 0.18));
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fillStyle = '#fffdf6';
+  ctx.fill();
+  ctx.save();
+  ctx.clip();
+  const px = x + p.gazeX * r * 0.38;
+  const py = y + p.gazeY * r * 0.34;
+  ctx.fillStyle = tones.ink;
+  ctx.beginPath();
+  ctx.arc(px, py, r * 0.56, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#fffdf6';
+  ctx.beginPath();
+  ctx.arc(px + r * 0.2, py - r * 0.22, r * 0.17, 0, Math.PI * 2);
+  ctx.fill();
+  // The lid: level when calm, slanted by the brows.
+  if (lid > 0.02 || p.brow !== 0) {
+    const slant = p.brow * r * 0.55 * side;
+    const edge = y - r + lid * 2 * r;
+    ctx.fillStyle = tones.dark;
+    ctx.beginPath();
+    ctx.moveTo(x - r - 2, y - r - 6);
+    ctx.lineTo(x + r + 2, y - r - 6);
+    ctx.lineTo(x + r + 2, edge - slant - (p.brow < 0 ? r * 0.1 : 0));
+    ctx.lineTo(x - r - 2, edge + slant - (p.brow < 0 ? r * 0.1 : 0));
+    ctx.fill();
+  }
+  ctx.restore();
+  ctx.lineWidth = Math.max(2.4, r * 0.22);
+  ctx.strokeStyle = tones.ink;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.stroke();
+  // Brows show the mood from afar.
+  if (Math.abs(p.brow) > 0.15) {
+    const rise = p.brow * r * 0.5 * side;
+    const by = y - r * (p.brow > 0 ? 1.15 : 1.5);
+    ctx.lineWidth = Math.max(4, r * 0.4);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x - r * 0.85, by + rise);
+    ctx.lineTo(x + r * 0.85, by - rise);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawMouth(ctx: CanvasRenderingContext2D, mouth: Mouth, p: Pose, tones: Tones): void {
+  const { x, y, w } = mouth;
+  const curve = p.smile * w * 0.42;
+  ctx.lineWidth = 3.4;
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = tones.ink;
+  ctx.beginPath();
+  ctx.moveTo(x - w / 2, y);
+  ctx.quadraticCurveTo(x, y + curve * 1.4, x + w / 2, y);
+  if (p.open > 0.08) {
+    ctx.quadraticCurveTo(x, y + curve * 1.4 + p.open * w * 1.1, x - w / 2, y);
+    ctx.fillStyle = '#6d1f2c';
+    ctx.fill();
+  }
+  ctx.stroke();
+}
+
+/** Draws a figure in its 200×200 box scaled to `size` pixels. */
+export function drawFigure(
+  ctx: CanvasRenderingContext2D, size: number, id: FigureId, pose: Pose, t: number, tones: Tones, paint: ActorPaint, mirrored: boolean, blink = 0,
+): void {
+  const figure = FIGURES[id];
+  const at = matrices(id, pose, t);
+  // A little air above the head for jumps.
+  const k = (size / 200) * 0.88;
+  const frame = new DOMMatrix([mirrored ? -k : k, 0, 0, k, mirrored ? size / 2 + 100 * k : size / 2 - 100 * k, size - 197 * k]);
+  const flip = new DOMMatrix([-1, 0, 0, 1, 200, 0]);
+  for (const { part, joint, flip: flipped } of expand(figure.parts)) {
+    let m = frame.multiply(at.get(joint)!);
+    if (flipped) m = m.multiply(flip);
+    paint.part(ctx, part, m, tones, k);
+  }
+  for (const [i, eye] of figure.eyes.entries()) {
+    ctx.setTransform(frame.multiply(at.get(eye.joint)!));
+    // The crow's eyes look different ways.
+    const own = id === 'crow' && i === 1 ? { ...pose, gazeX: -pose.gazeX * 0.8, gazeY: pose.gazeY * 0.3 - 0.3 } : pose;
+    drawEye(ctx, eye, own, tones, i % 2 === 0 ? -1 : 1, blink);
+  }
+  for (const mouth of figure.mouths) {
+    ctx.setTransform(frame.multiply(at.get(mouth.joint)!));
+    drawMouth(ctx, mouth, pose, tones);
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+}
+
+export class Actor {
+  readonly canvas = document.createElement('canvas');
+  private readonly ctx = this.canvas.getContext('2d')!;
+  private mood: Mood = 'idle';
+  private next: Mood = 'idle';
+  private since = 0;
+  private until = Infinity;
+  private pose: Pose = { ...REST };
+  private last = 0;
+  private size = 0;
+  private readonly offset = Math.random() * 40; // two figures never move in step
+  still = false; // reduced motion
+
+  constructor(
+    readonly id: FigureId,
+    private readonly mirrored: boolean,
+    private readonly paint: ActorPaint,
+    private tones: Tones,
+  ) {
+    this.canvas.className = 'actor';
+  }
+
+  resize(css: number, dpr: number): void {
+    this.size = Math.max(1, Math.round(css * dpr));
+    this.canvas.width = this.canvas.height = this.size;
+    this.paint.reset?.();
+    this.draw(true);
+  }
+
+  setTones(tones: Tones): void {
+    this.tones = tones;
+    if (this.still) this.draw(true);
+  }
+
+  /** A lasting mood. A short reaction that is still playing finishes first. */
+  setMood(mood: Mood): void {
+    this.next = mood;
+    if (this.until === Infinity) this.change(mood);
+  }
+
+  /** A reaction for `ms`, then back to the lasting mood. */
+  react(mood: Mood, ms: number): void {
+    this.change(mood);
+    this.until = performance.now() + ms;
+  }
+
+  private change(mood: Mood): void {
+    this.until = Infinity;
+    if (mood === this.mood) return;
+    this.mood = mood;
+    this.since = performance.now();
+    if (this.still) this.draw(true);
+  }
+
+  /** Call every animation frame; it draws as often as its material needs. */
+  frame(now: number): void {
+    if (now >= this.until) this.change(this.next);
+    if (this.still || now - this.last < 1000 / this.paint.fps - 4) return;
+    this.draw(false, now);
+  }
+
+  private draw(settle: boolean, now = performance.now()): void {
+    if (this.size === 0) return;
+    const t = settle ? 0.6 : now / 1000 + this.offset;
+    const age = settle ? 0.2 : (now - this.since) / 1000;
+    const to = target(this.id, this.mood, t, age);
+    if (settle && this.still) Object.assign(this.pose, to, { jump: 0 });
+    else ease(this.pose, to, Math.min(0.1, (now - this.last) / 1000));
+    this.last = now;
+    const phase = t % 3.7;
+    const blink = !this.still && phase < 0.13 ? 1 : 0;
+    const { ctx, size } = this;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, size, size);
+    const draw = (c: CanvasRenderingContext2D, s: number): void =>
+      drawFigure(c, s, this.id, this.pose, t, this.tones, this.paint, this.mirrored, blink);
+    if (this.paint.figure) this.paint.figure(ctx, size, draw);
+    else draw(ctx, size);
+  }
+}
