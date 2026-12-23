@@ -66,6 +66,8 @@ simplified for slow ones. What made the difference, in this order:
 - A figure changes colour part by part within a few frames (`Pictures`), because all of it at once takes 90 ms.
 - If the frames of a wave come slower than 45 a second, the figures and the score strip take turns: one of them a frame.
 - The board has whole-pixel coordinates: a canvas between two pixels is blurred, and slower to draw.
+- Thin curves are filled, not stroked, on the living parts of a face: this TV's graphics chip leaves cracks around
+  stroked circles.
 - What is left: starting a game holds the TV for about a second while the wall and the board are laid.
 
 To measure: `adb reverse` the dev server's port to the TV and open the game in a WebView that allows debugging. The

@@ -57,11 +57,17 @@ const FLIP: Affine = [-1, 0, 0, 1, 200, 0];
 function drawEye(ctx: CanvasRenderingContext2D, eye: Eye, p: Pose, tones: Tones, side: number, blink: number): void {
   const { x, y, r } = eye;
   const lid = Math.min(1, Math.max(blink, (eye.lid ?? 0) + p.lid + Math.max(0, p.brow) * 0.18));
+  // The rim is a dark disc under a smaller white one: some TVs leave cracks where a thin circle is stroked.
+  const rim = Math.max(2.4, r * 0.22) / 2;
+  const disc = (radius: number, color: string): void => {
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+  };
   ctx.save();
-  ctx.beginPath();
-  ctx.arc(x, y, r, 0, Math.PI * 2);
-  ctx.fillStyle = '#fffdf6';
-  ctx.fill();
+  disc(r + rim, tones.ink);
+  disc(r - rim, '#fffdf6');
   ctx.save();
   ctx.clip();
   const px = x + p.gazeX * r * 0.38;
@@ -87,11 +93,7 @@ function drawEye(ctx: CanvasRenderingContext2D, eye: Eye, p: Pose, tones: Tones,
     ctx.fill();
   }
   ctx.restore();
-  ctx.lineWidth = Math.max(2.4, r * 0.22);
   ctx.strokeStyle = tones.ink;
-  ctx.beginPath();
-  ctx.arc(x, y, r, 0, Math.PI * 2);
-  ctx.stroke();
   // Brows show the mood from afar.
   if (Math.abs(p.brow) > 0.15) {
     const rise = p.brow * r * 0.5 * side;
@@ -106,21 +108,43 @@ function drawEye(ctx: CanvasRenderingContext2D, eye: Eye, p: Pose, tones: Tones,
   ctx.restore();
 }
 
+/** A line `w` thick with round ends along a quadratic curve, filled for the same reason as the rim of an eye. */
+function lip(ctx: CanvasRenderingContext2D, x0: number, y0: number, cx: number, cy: number, x1: number, y1: number, w: number): void {
+  const steps = 14;
+  const side = (from: number, dir: 1 | -1): void => {
+    for (let i = 0; i <= steps; i++) {
+      const t = from + (dir * i) / steps;
+      const [dx, dy] = [(1 - t) * (cx - x0) + t * (x1 - cx), (1 - t) * (cy - y0) + t * (y1 - cy)];
+      const k = ((w / 2) * dir) / (Math.hypot(dx, dy) || 1);
+      const u = 1 - t;
+      ctx.lineTo(u * u * x0 + 2 * u * t * cx + t * t * x1 + dy * k, u * u * y0 + 2 * u * t * cy + t * t * y1 - dx * k);
+    }
+  };
+  ctx.beginPath();
+  side(0, 1);
+  const out = Math.atan2(y1 - cy, x1 - cx);
+  ctx.arc(x1, y1, w / 2, out - Math.PI / 2, out + Math.PI / 2);
+  side(1, -1);
+  const back = Math.atan2(y0 - cy, x0 - cx);
+  ctx.arc(x0, y0, w / 2, back - Math.PI / 2, back + Math.PI / 2);
+  ctx.fill();
+}
+
 function drawMouth(ctx: CanvasRenderingContext2D, mouth: Mouth, p: Pose, tones: Tones): void {
   const { x, y, w } = mouth;
-  const curve = p.smile * w * 0.42;
-  ctx.lineWidth = 3.4;
-  ctx.lineCap = 'round';
-  ctx.strokeStyle = tones.ink;
-  ctx.beginPath();
-  ctx.moveTo(x - w / 2, y);
-  ctx.quadraticCurveTo(x, y + curve * 1.4, x + w / 2, y);
+  const upper = y + p.smile * w * 0.42 * 1.4;
+  const lower = upper + p.open * w * 1.1;
   if (p.open > 0.08) {
-    ctx.quadraticCurveTo(x, y + curve * 1.4 + p.open * w * 1.1, x - w / 2, y);
+    ctx.beginPath();
+    ctx.moveTo(x - w / 2, y);
+    ctx.quadraticCurveTo(x, upper, x + w / 2, y);
+    ctx.quadraticCurveTo(x, lower, x - w / 2, y);
     ctx.fillStyle = '#6d1f2c';
     ctx.fill();
   }
-  ctx.stroke();
+  ctx.fillStyle = tones.ink;
+  lip(ctx, x - w / 2, y, x, upper, x + w / 2, y, 3.4);
+  if (p.open > 0.08) lip(ctx, x - w / 2, y, x, lower, x + w / 2, y, 3.4);
 }
 
 /** Draws a figure in its 200×200 box scaled to `size` pixels. */
