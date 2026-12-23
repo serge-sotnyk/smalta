@@ -400,7 +400,8 @@ const scenarios: Scenario[] = [
   }],
 
   ['offline', { viewport: { width: 1366, height: 768 }, settings: quick }, async (g) => {
-    await g.page.waitForFunction(async () => (await navigator.serviceWorker.getRegistration())?.active?.state === 'activated', undefined, { timeout: 15000 });
+    // The worker takes over the page once every file is in the cache.
+    await g.page.waitForFunction(() => navigator.serviceWorker.controller !== null, undefined, { timeout: 15000 });
     const names = await g.page.evaluate(() => caches.keys());
     g.check(names.length === 1 && names[0]!.startsWith('smalta-'), `caches: ${names}`);
     await g.page.context().setOffline(true);
