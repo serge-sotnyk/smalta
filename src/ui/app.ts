@@ -407,7 +407,7 @@ export class App {
     return [
       h('h2', null, t.rules),
       h('ol.rule-list', null, ...t.rulesText.map((r) => h('li', null, r))),
-      h('p.hint', null, television ? t.rulesKeys : `${t.rulesTouch} ${t.rulesKeys}`),
+      h('p.note', null, television ? t.rulesKeys : `${t.rulesTouch} ${t.rulesKeys}`),
       h('div.menu', null, line(back)),
     ];
   }
@@ -432,7 +432,7 @@ export class App {
         line(action(t.settings, () => this.open('settings')), action(t.rules, () => this.open('rules'))),
         line(!television && share, action(t.toMenu, () => this.goHome())),
       ),
-      h('p.hint', null, `${t.board(seed)} · ${n}×${n} · ${colors}`),
+      h('p.note', null, `${t.board(seed)} · ${n}×${n} · ${colors}`),
     ];
   }
 

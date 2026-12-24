@@ -82,18 +82,26 @@ class Game {
     return !(await this.state()).over;
   }
 
-  /** Nothing scrolls and nothing sticks out of the screen. */
+  /** Nothing scrolls, nothing sticks out of the screen, the layers of the board match. */
   async fits(where: string): Promise<void> {
     const out = await this.page.evaluate(() => {
       const bad: string[] = [];
       const page = document.documentElement;
       if (page.scrollWidth > innerWidth || page.scrollHeight > innerHeight) bad.push('the page scrolls');
-      for (const e of document.querySelectorAll('.button, .choice, .option, .info > *, .stone, .menu-button, .verdict, .rule-list li, .panel h2, .panel .hint, .title, figcaption, .actor, .layer.strip')) {
+      for (const e of document.querySelectorAll('.button, .choice, .option, .info > *, .stone, .menu-button, .verdict, .rule-list li, .panel h2, .panel .note, .title, figcaption, .actor, .layer.strip')) {
         const r = e.getBoundingClientRect();
         if (r.width > 0 && (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1)) bad.push(`${e.className || e.tagName} sticks out`);
       }
       for (const e of document.querySelectorAll('.info > *, .option, .label, .caption')) {
         if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline') bad.push(`"${e.textContent}" is cut`);
+      }
+      // The layers of the board lie exactly on each other: no style of the page may move or squeeze one of them.
+      for (const e of document.querySelectorAll<HTMLElement>('.view .layer, .view .actor')) {
+        const r = e.getBoundingClientRect();
+        const view = e.parentElement!.getBoundingClientRect();
+        const { left, top, width, height } = e.style;
+        const off = [r.left - view.left, r.top - view.top, r.width, r.height].map((v, i) => Math.abs(v - parseFloat([left, top, width, height][i]!)));
+        if (!(Math.max(...off) < 0.5)) bad.push(`${e.className} is not where the view has put it`);
       }
       return [...new Set(bad)];
     });
