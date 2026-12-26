@@ -7,15 +7,26 @@ Short notes on choices that are not obvious from the code.
 - The engine and the bots are used as given; `src/core/record.ts` adds the record of a game: seed, settings, who moved
   first, the moves. Any position is a replay of it, so saving, undoing for display and the skin lab need nothing else.
 - A bot's random choices come from the seed and the move number, so the same record always gives the same bot move.
-- Measured with `npm run tournament` (7 colours, sides swapped; share of games each level wins against the one below):
+- **Ten opponents out of a few ways of thinking** (`src/core/levels.ts`). There were six, one for each bot, and the steps
+  between them were uneven: the second won 99% against the first, the fourth on 32×32 85% against the third and on 8×8
+  only 43%. An opponent now follows one way of thinking in a share of its moves and another in the rest, and the shares
+  are set for each board size so that every level wins a little more often than the one below. Measured with
+  `npm run tournament` (7 colours, sides swapped; share of games each level wins against the one below it):
 
-  | Board | Games | 2 > 1 | 3 > 2 | 4 > 3 | 5 > 4 | 6 > 5 |
-  |---|---|---|---|---|---|---|
-  | 8×8 | 400 | 99% | 60% | **43%** | 57% | 54% |
-  | 16×16 | 300 | 99% | 77% | 57% | 67% | 61% |
-  | 32×32 | 30 | 100% | 83% | 87% | 90% | 70% |
+  | Board | Games | Hamster | Hare | Owl | Beaver | Crab | Raccoon | Fox | Bat | Dragon |
+  |---|---|---|---|---|---|---|---|---|---|---|
+  | 8×8 | 2000 | 69% | 55% | 56% | 54% | 52% | 53% | 54% | 54% | 52% |
+  | 16×16 | 1200 | 72% | 59% | 57% | 57% | 57% | 56% | 56% | 59% | 58% |
+  | 32×32 | 400 | 79% | 66% | 62% | 64% | 70% | 65% | 64% | 66% | 64% |
 
-  On 8×8 level 4 is weaker than level 3: the corners are too small to be worth cutting off. Known, left as it is.
+  On 8×8 the steps are small because luck decides more there: even the last level wins only 71% against the second.
+  The numbers compare bots with bots; how hard a level is for a person they do not say.
+- The first step is bigger on purpose: the Crow, with a random move in four or five, is for those who only learn.
+- On 8×8 the corners are too small to be worth cutting off, so the Crab and its neighbours only race to the centre and
+  look six moves ahead from there.
+- Equal bots win more often when they move first: about 60% on 8×8, 58% on 16×16, 56% on 32×32. So it is drawn by lot,
+  and against the computer it can be chosen.
+- Records and settings of the time of six levels are read too: the animal stays the same, its number changes.
 
 ## The idea of the look
 
@@ -27,8 +38,9 @@ Short notes on choices that are not obvious from the code.
   even next to a free tile of the same colour.
 - **The rivals are animals whose coat is the colour of their territory**, so the figure shows the current colour too.
   People are a cat and a goat. Bots have the figure of their way of playing: Crow (*ґава*; in Ukrainian "to catch
-  crows" is to daydream) moves at random; Hamster grabs the most; Owl counts ahead; Crab snips corners off; Fox gets
-  there first; Dragon (*Змій*) is a fox with three heads, one per move of lookahead.
+  crows" is to daydream) forgets to look; Hamster grabs the most; Hare leaps between grabbing and counting; Owl counts
+  ahead; Beaver counts and gnaws corners off; Crab snips them off; Raccoon snips and pinches places; Fox gets there
+  first; Bat hears ahead when it is awake; Dragon (*Змій*) is a fox that thinks with three heads.
 - Other skins keep the shapes and the idea and change the material: thread on linen, paper on a cutting mat. The
   figures are one set of flat shapes on joints; each skin renders them in its own material.
 - Fonts: Dela Gothic One (heavy letters take a mosaic fill well) and Commissioner; both OFL, Latin and Cyrillic subsets.
@@ -85,8 +97,12 @@ numbers of a desktop browser, even throttled, say nothing about a TV: its proces
 - The layout is one pure function (`src/ui/layout.ts`) tested on 17 screen sizes for "all visible, no overlap".
 - Player 1 stands by the top left corner of the board and player 2 by the bottom right one on every screen. The score
   strip fills from the same sides, so the half mark in the middle is the finish for both.
-- The person always is player 1. Who moves first is drawn anew for every game, on the same board too.
+- The person always is player 1. Who moves first is drawn anew for every game, on the same board too, unless it is
+  chosen in the menu; then the token only shows it, without a toss.
 - The result takes the palette's place, so the final board stays in sight.
+- Music and effects have a switch each on the game screen, and M and S on the keyboard (by the place of the key, so they
+  work in the Ukrainian layout too). A remote cannot leave the palette, so on a TV the switches are in the pause menu
+  instead, right under "Continue". Switching off keeps the volume.
 - Touch on the board: the second tap may land on any tile that the preview lights up in that colour, not only on the
   very same group. With 11 px tiles a finger often lands next door, and the move is the same anyway. A tap on another
   reachable group shows that group instead of only hiding the first.

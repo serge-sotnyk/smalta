@@ -1,10 +1,14 @@
 // What the browser remembers: the settings and the unfinished game. The site
 // shares its origin with other projects, so every key starts with "smalta".
 
-import { COLOR_COUNTS, LEVELS, parseRecord, SIZES, type BoardSize, type BotLevel, type ColorCount, type GameRecord } from '../core/record.ts';
+import { LEVELS, type BotLevel } from '../core/levels.ts';
+import { COLOR_COUNTS, FROM_SIX, parseRecord, SIZES, type BoardSize, type ColorCount, type GameRecord } from '../core/record.ts';
 
 export type Mode = 'bot' | 'two' | 'watch';
 export type SkinId = 'smalta' | 'stitch' | 'paper';
+/** Who moves first against the computer: by lot, the person, the bot. */
+export type FirstMove = 'lot' | 'me' | 'rival';
+export const FIRST_MOVES: readonly FirstMove[] = ['lot', 'me', 'rival'];
 export type LanguageSetting = 'auto' | 'uk' | 'en';
 export const MODES: readonly Mode[] = ['bot', 'two', 'watch'];
 export const SKIN_IDS: readonly SkinId[] = ['smalta', 'stitch', 'paper'];
@@ -19,9 +23,12 @@ export interface SoundSetting {
 }
 
 export interface Settings {
+  /** 2 since there are ten levels; without it a level is one of six. */
+  version: 2;
   mode: Mode;
   /** The opponent in a game against the computer. */
   level: BotLevel;
+  first: FirstMove;
   /** The two bots of a computer-against-computer game. */
   watch: [BotLevel, BotLevel];
   pace: Pace;
@@ -35,9 +42,11 @@ export interface Settings {
 }
 
 export const DEFAULTS: Settings = {
+  version: 2,
   mode: 'bot',
   level: 1,
-  watch: [4, 3],
+  first: 'lot',
+  watch: [7, 5],
   pace: 2,
   n: 16,
   colors: 7,
@@ -64,10 +73,13 @@ const sound = (value: unknown, fallback: SoundSetting): SoundSetting => {
 /** Any stored value is checked on its own, so one bad field does not lose the rest. */
 export function parseSettings(data: unknown): Settings {
   const s = (typeof data === 'object' && data !== null ? data : {}) as Partial<Record<keyof Settings, unknown>>;
-  const watch = Array.isArray(s.watch) ? s.watch : [];
+  const now = (v: unknown): unknown => (s.version === 2 ? v : FROM_SIX[v as number]);
+  const watch = Array.isArray(s.watch) ? s.watch.map(now) : [];
   return {
+    version: 2,
     mode: oneOf(MODES, s.mode, DEFAULTS.mode),
-    level: level(s.level, DEFAULTS.level),
+    level: level(now(s.level), DEFAULTS.level),
+    first: oneOf(FIRST_MOVES, s.first, DEFAULTS.first),
     watch: [level(watch[0], DEFAULTS.watch[0]), level(watch[1], DEFAULTS.watch[1])],
     pace: oneOf(PACES, s.pace, DEFAULTS.pace),
     n: oneOf(SIZES, s.n, DEFAULTS.n),

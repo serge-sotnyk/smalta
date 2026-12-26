@@ -1,13 +1,13 @@
-// The players' figures: eight animals drawn as flat shapes on moving joints.
+// The players' figures: twelve animals drawn as flat shapes on moving joints.
 // A skin decides what the shapes are made of (glass, thread, paper). The
 // coat is always the colour of the player's territory.
 //
 // The drawing box is 200×200 with the ground at y = 192. Figures face right;
 // player 2's figure is mirrored, so both look at the board.
 
-import type { BotLevel } from '../core/record.ts';
+import { LEVELS, type BotLevel } from '../core/levels.ts';
 
-export type FigureId = 'cat' | 'goat' | 'crow' | 'hamster' | 'owl' | 'crab' | 'fox' | 'dragon';
+export type FigureId = 'cat' | 'goat' | 'crow' | 'hamster' | 'hare' | 'owl' | 'beaver' | 'crab' | 'raccoon' | 'fox' | 'bat' | 'dragon';
 export type Tone = 'coat' | 'dark' | 'light' | 'cream' | 'gold' | 'rose' | 'ink';
 
 export interface Joint {
@@ -203,6 +203,83 @@ const fox: Figure = {
   mouths: [{ joint: 'head', x: 100, y: 100, w: 20 }],
 };
 
+const hare: Figure = {
+  id: 'hare',
+  joints: { ...base([100, 122]), ...twins('arm', 'root', 76, 150), ...twins('ear', 'head', 80, 60) },
+  parts: [
+    { joint: 'body', tone: 'coat', d: 'M58 192 C46 152 66 112 100 112 C134 112 154 152 142 192 Z', flow: [100, 100] },
+    { joint: 'body', tone: 'cream', d: 'M78 192 C72 160 82 136 100 136 C118 136 128 160 122 192 Z', flow: [100, 126] },
+    { joint: 'root', twin: 'root', tone: 'dark', d: 'M34 196 C30 184 44 176 62 176 C80 176 90 184 88 196 Z', flow: [60, 170] },
+    { joint: 'armL', twin: 'armR', tone: 'dark', d: 'M68 146 C58 158 62 174 74 178 C88 180 94 170 90 160 C86 150 76 140 68 146 Z', flow: [76, 140] },
+    { joint: 'earL', twin: 'earR', tone: 'coat', d: 'M70 66 C50 44 42 8 58 -6 C76 -10 94 24 94 60 Z', flow: [78, 70] },
+    { joint: 'earL', twin: 'earR', tone: 'rose', d: 'M74 54 C62 38 56 14 62 6 C72 4 84 28 86 52 Z', flow: [78, 70] },
+    { joint: 'head', tone: 'coat', d: 'M50 88 C50 64 70 50 100 50 C130 50 150 64 150 88 C150 114 128 128 100 128 C72 128 50 114 50 88 Z', flow: [100, 54] },
+    { joint: 'head', tone: 'cream', d: 'M72 108 C70 94 88 90 100 98 C112 90 130 94 128 108 C126 122 112 126 100 124 C88 126 74 122 72 108 Z', flow: [100, 96] },
+    { joint: 'head', tone: 'rose', d: 'M90 91 L110 91 L100 102 Z', flow: [100, 88] },
+  ],
+  eyes: [{ joint: 'head', x: 76, y: 80, r: 13, lid: 0 }, { joint: 'head', x: 124, y: 80, r: 13, lid: 0 }],
+  mouths: [{ joint: 'head', x: 100, y: 110, w: 16 }],
+};
+
+const beaver: Figure = {
+  id: 'beaver',
+  joints: { ...base([100, 118]), tail: { parent: 'root', pivot: [132, 184] }, ...twins('arm', 'root', 70, 146), ...twins('ear', 'head', 56, 46) },
+  parts: [
+    { joint: 'tail', tone: 'dark', d: 'M126 190 C138 172 142 148 150 124 C158 102 188 96 197 114 C204 134 188 170 168 186 C152 197 136 197 126 190 Z', flow: [140, 200] },
+    { joint: 'tail', tone: 'light', d: 'M160 122 L172 112 L178 119 L166 129 Z M178 120 L190 112 L193 121 L184 130 Z M154 145 L166 134 L172 142 L160 153 Z M174 143 L186 133 L188 144 L179 153 Z M148 167 L160 157 L166 164 L154 175 Z' },
+    { joint: 'body', tone: 'coat', d: 'M46 192 C34 148 58 106 100 106 C142 106 166 148 154 192 Z', flow: [100, 100] },
+    { joint: 'body', tone: 'light', d: 'M70 192 C64 158 78 132 100 132 C122 132 136 158 130 192 Z', flow: [100, 124] },
+    { joint: 'armL', twin: 'armR', tone: 'dark', d: 'M58 142 C46 158 50 178 64 182 C80 184 88 172 84 160 C80 146 68 134 58 142 Z', flow: [66, 134] },
+    { joint: 'earL', twin: 'earR', tone: 'dark', d: 'M40 58 C34 42 44 30 56 32 C68 34 74 44 70 56 Z', flow: [56, 54] },
+    { joint: 'head', tone: 'coat', d: 'M40 80 C40 50 66 34 100 34 C134 34 160 50 160 80 C160 108 134 122 100 122 C66 122 40 108 40 80 Z', flow: [100, 38] },
+    { joint: 'head', tone: 'cream', d: 'M88 106 L99 106 L99 132 L89 132 Z M101 106 L112 106 L111 132 L101 132 Z', flow: [100, 90] },
+    { joint: 'head', tone: 'light', d: 'M60 98 C60 82 80 78 100 84 C120 78 140 82 140 98 C140 112 120 116 100 110 C80 116 60 112 60 98 Z', flow: [100, 80] },
+    { joint: 'head', tone: 'ink', d: 'M84 78 C84 70 116 70 116 78 C116 88 108 92 100 92 C92 92 84 88 84 78 Z' },
+  ],
+  eyes: [{ joint: 'head', x: 70, y: 64, r: 11, lid: 0.15 }, { joint: 'head', x: 130, y: 64, r: 11, lid: 0.15 }],
+  mouths: [],
+};
+
+const raccoon: Figure = {
+  id: 'raccoon',
+  joints: { ...base([100, 116]), tail: { parent: 'root', pivot: [130, 184] }, ...twins('arm', 'root', 78, 148), ...twins('ear', 'head', 60, 46) },
+  parts: [
+    { joint: 'tail', tone: 'coat', d: 'M122 194 C166 204 202 172 198 122 C196 96 164 92 162 116 C160 144 146 158 122 164 Z', flow: [140, 160] },
+    { joint: 'tail', tone: 'ink', d: 'M161 122 C160 114 163 107 168 104 L197 116 C199 126 199 132 197 139 Z M158 140 L193 156 C189 166 184 174 177 181 L149 156 C153 151 156 146 158 140 Z M138 161 L163 191 C155 195 147 197 138 197 L126 164 Z' },
+    { joint: 'body', tone: 'coat', d: 'M60 192 C50 150 66 106 100 106 C134 106 150 150 140 192 Z', flow: [100, 98] },
+    { joint: 'body', tone: 'light', d: 'M78 192 C72 160 82 134 100 134 C118 134 128 160 122 192 Z', flow: [100, 126] },
+    { joint: 'armL', twin: 'armR', tone: 'dark', d: 'M70 148 C60 162 60 182 64 194 L88 194 C91 178 91 160 86 148 C81 140 75 141 70 148 Z', flow: [78, 140] },
+    { joint: 'earL', twin: 'earR', tone: 'dark', d: 'M40 62 C32 36 40 20 54 22 C68 24 80 34 82 48 Z', flow: [60, 60] },
+    { joint: 'earL', twin: 'earR', tone: 'cream', d: 'M48 54 C44 40 48 32 55 33 C63 34 69 40 71 47 Z', flow: [60, 60] },
+    { joint: 'head', tone: 'coat', d: 'M30 82 C38 50 66 34 100 34 C134 34 162 50 170 82 C156 106 130 122 100 122 C70 122 44 106 30 82 Z', flow: [100, 26] },
+    { joint: 'head', twin: 'head', tone: 'cream', d: 'M44 62 C56 48 78 46 94 60 L90 68 C74 58 58 60 40 78 C36 76 40 68 44 62 Z', flow: [70, 40] },
+    { joint: 'head', twin: 'head', tone: 'ink', d: 'M34 84 C46 64 74 56 92 70 C96 82 88 94 74 97 C58 100 44 96 34 84 Z' },
+    { joint: 'head', tone: 'cream', d: 'M78 104 C78 90 90 84 100 84 C110 84 122 90 122 104 C122 116 112 122 100 122 C88 122 78 116 78 104 Z', flow: [100, 86] },
+    { joint: 'head', tone: 'ink', d: 'M90 88 C90 83 110 83 110 88 C110 95 105 99 100 99 C95 99 90 95 90 88 Z' },
+  ],
+  eyes: [{ joint: 'head', x: 70, y: 78, r: 13, lid: 0.25 }, { joint: 'head', x: 130, y: 78, r: 13, lid: 0.25 }],
+  mouths: [{ joint: 'head', x: 100, y: 107, w: 16 }],
+};
+
+const bat: Figure = {
+  id: 'bat',
+  joints: { ...base([100, 112]), ...twins('arm', 'root', 68, 122), ...twins('ear', 'head', 66, 54) },
+  parts: [
+    { joint: 'armL', twin: 'armR', tone: 'dark', d: 'M72 112 C54 104 34 88 12 66 C2 96 0 132 8 172 C18 158 28 154 38 162 C42 172 46 176 50 180 C56 166 66 162 78 166 Z', flow: [72, 112] },
+    { joint: 'armL', twin: 'armR', tone: 'light', d: 'M66 118 C48 112 32 100 18 84 L16 90 C30 106 46 118 62 126 Z M64 130 C46 132 28 142 14 156 L16 162 C30 150 48 140 66 138 Z', flow: [72, 112] },
+    { joint: 'root', twin: 'root', tone: 'gold', d: 'M76 180 L94 180 L96 195 L68 195 Z', flow: [80, 176] },
+    { joint: 'body', tone: 'coat', d: 'M58 146 C56 116 74 100 100 100 C126 100 144 116 142 146 C140 174 122 188 100 188 C78 188 60 174 58 146 Z', flow: [100, 96] },
+    { joint: 'body', tone: 'cream', d: 'M74 126 C80 112 90 116 100 122 C110 116 120 112 126 126 C126 144 114 154 100 154 C86 154 74 144 74 126 Z', flow: [100, 108] },
+    { joint: 'earL', twin: 'earR', tone: 'coat', d: 'M46 74 C22 46 20 14 32 -4 C58 2 84 22 92 48 Z', flow: [66, 66] },
+    { joint: 'earL', twin: 'earR', tone: 'rose', d: 'M50 60 C36 42 32 22 37 10 C54 16 70 30 78 46 Z', flow: [66, 66] },
+    { joint: 'head', tone: 'coat', d: 'M44 82 C44 56 68 42 100 42 C132 42 156 56 156 82 C156 106 130 118 100 118 C70 118 44 106 44 82 Z', flow: [100, 46] },
+    { joint: 'head', tone: 'dark', d: 'M88 86 C88 78 94 80 100 74 C106 80 112 78 112 86 C112 93 106 95 100 95 C94 95 88 93 88 86 Z', flow: [100, 70] },
+    { joint: 'head', twin: 'head', tone: 'cream', d: 'M84 104 L95 105 L89 117 Z' },
+  ],
+  eyes: [{ joint: 'head', x: 72, y: 76, r: 14, lid: 0.3 }, { joint: 'head', x: 128, y: 76, r: 14, lid: 0.3 }],
+  mouths: [{ joint: 'head', x: 100, y: 103, w: 30 }],
+};
+
 const HEAD = 'M72 50 C72 32 84 23 100 23 C116 23 128 32 128 50 C128 68 116 80 100 80 C84 80 72 68 72 50 Z';
 const dragon: Figure = {
   id: 'dragon',
@@ -234,9 +311,9 @@ const dragon: Figure = {
   mouths: [{ joint: 'headL', x: 39, y: 97, w: 14 }, { joint: 'headR', x: 161, y: 97, w: 14 }, { joint: 'head', x: 100, y: 67, w: 18 }],
 };
 
-export const FIGURES: Record<FigureId, Figure> = { cat, goat, crow, hamster, owl, crab, fox, dragon };
+export const FIGURES: Record<FigureId, Figure> = { cat, goat, crow, hamster, hare, owl, beaver, crab, raccoon, fox, bat, dragon };
 
 /** Bot level → its figure. The figure shows how the bot plays (docs/decisions.md). */
-export const BOT_FIGURES: Record<BotLevel, FigureId> = { 0: 'crow', 1: 'hamster', 2: 'owl', 3: 'crab', 4: 'fox', 5: 'dragon' };
+export const BOT_FIGURES: Record<BotLevel, FigureId> = LEVELS;
 /** People: the first and the second player. */
 export const HUMAN_FIGURES: readonly [FigureId, FigureId] = ['cat', 'goat'];

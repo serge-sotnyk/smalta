@@ -14,6 +14,25 @@ export function action(label: string, onclick: () => void, kind = ''): HTMLButto
   return b;
 }
 
+/** What a switch looks like: a loudspeaker or notes, with waves or a cross. */
+export function soundIcon(kind: 'effects' | 'music', on: boolean): string {
+  const shape = kind === 'effects'
+    ? `<path d="M4 9v6h4l6 5V4L8 9z"/><path class="w" d="${on ? 'M17 8c2 2 2 6 0 8M20 5c4 4 4 10 0 14' : 'M16.5 8.5l6.5 7M23 8.5l-6.5 7'}"/>`
+    : on
+      ? '<path d="M8 6l12-3v3.6L8 9.6z"/><path class="w" d="M9 6v12M19 4v11.5"/><circle cx="6.8" cy="18" r="3.2"/><circle cx="16.8" cy="15.5" r="3.2"/>'
+      : '<path d="M7 3l6 2.4v3.4L7 6.6z"/><path class="w" d="M8 4v13.5M15.5 8.5l6.5 7M22 8.5l-6.5 7"/><circle cx="5.8" cy="17.8" r="3.2"/>';
+  return `<svg viewBox="0 0 24 24" aria-hidden="true">${shape}</svg>`;
+}
+
+/** A button that is on or off. */
+export function toggle(kind: 'effects' | 'music', label: string, on: boolean, onclick: () => void): HTMLButtonElement {
+  const b = action(label, onclick, on ? 'toggle' : 'toggle off');
+  b.setAttribute('aria-label', label);
+  b.setAttribute('aria-pressed', String(on));
+  b.insertAdjacentHTML('afterbegin', soundIcon(kind, on));
+  return b;
+}
+
 export interface ChoiceOption<T> {
   value: T;
   label: string;
@@ -63,17 +82,15 @@ export function choice<T>(label: string, options: readonly ChoiceOption<T>[], va
 }
 
 /** A switch with a volume: OK turns it on and off, left and right change the volume. */
-export function volume(label: string, steps: number, value: { on: boolean; volume: number }, onchange: (v: { on: boolean; volume: number }) => void): HTMLElement {
+export function volume(kind: 'effects' | 'music', label: string, steps: number, value: { on: boolean; volume: number }, onchange: (v: { on: boolean; volume: number }) => void): HTMLElement {
   const v = { ...value };
   const row = h('div.choice.volume', { 'data-nav': true, tabindex: 0, role: 'slider', 'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': steps });
-  const toggle = h('button.speaker', { type: 'button', tabindex: -1, 'aria-label': label });
+  const speaker = h('button.speaker', { type: 'button', tabindex: -1, 'aria-label': label });
   const bars = h('div.bars');
   const show = (): void => {
     row.classList.toggle('muted', !v.on);
     row.setAttribute('aria-valuenow', String(v.on ? v.volume : 0));
-    toggle.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l6 5V4L8 9z"/>${
-      v.on ? '<path class="w" d="M17 8c2 2 2 6 0 8M20 5c4 4 4 10 0 14"/>' : '<path class="w" d="M17 9l5 6M22 9l-5 6"/>'
-    }</svg>`;
+    speaker.innerHTML = soundIcon(kind, v.on);
     [...bars.children].forEach((b, i) => b.classList.toggle('on', v.on && i < v.volume));
   };
   const set = (on: boolean, level: number): void => {
@@ -83,9 +100,9 @@ export function volume(label: string, steps: number, value: { on: boolean; volum
     onchange({ ...v });
   };
   for (let i = 0; i < steps; i++) bars.append(h('button.bar', { type: 'button', tabindex: -1, 'aria-label': String(i + 1), onclick: () => set(true, i + 1) }));
-  toggle.addEventListener('click', () => set(!v.on, v.volume));
+  speaker.addEventListener('click', () => set(!v.on, v.volume));
   show();
-  row.append(h('span.caption', null, label), h('div.values', null, toggle, bars));
+  row.append(h('span.caption', null, label), h('div.values', null, speaker, bars));
   row.addEventListener('click', () => row.focus());
   adjusters.set(row, (dir) => {
     if (dir < 0 && v.volume === 1) set(false, 1);

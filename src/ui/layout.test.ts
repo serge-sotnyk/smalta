@@ -17,7 +17,7 @@ describe('game screen layout', () => {
         const l = computeLayout(w, h, colors, { tv });
         expect([l.board.x, l.board.y].every(Number.isInteger), 'the board on whole pixels').toBe(true);
         const rects = Object.entries({
-          board: l.board, actor0: l.actors[0], actor1: l.actors[1], info0: l.info[0], info1: l.info[1], score: l.score, palette: l.palette, menu: l.menu,
+          board: l.board, actor0: l.actors[0], actor1: l.actors[1], info0: l.info[0], info1: l.info[1], score: l.score, palette: l.palette, menu: l.menu, music: l.sound[0], effects: l.sound[1],
         });
         const [mx, my] = tv ? [w * 0.05, h * 0.05] : [0, 0];
         for (const [name, r] of rects) {
@@ -40,7 +40,8 @@ describe('game screen layout', () => {
     expect(computeLayout(740, 360, 7).board.w).toBeGreaterThanOrEqual(330);
     expect(computeLayout(1920, 1080, 7).board.w).toBeGreaterThanOrEqual(860);
     for (const [w, h] of [[360, 740], [740, 360]] as const) {
-      const { palette } = computeLayout(w, h, 8);
+      const { palette, sound } = computeLayout(w, h, 8);
+      expect(sound[0].w).toBeGreaterThanOrEqual(42);
       const rows = Math.ceil(8 / palette.columns);
       expect(palette.w / palette.columns).toBeGreaterThanOrEqual(42);
       expect(palette.h / rows).toBeGreaterThanOrEqual(42);

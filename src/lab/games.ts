@@ -5,8 +5,8 @@
 import type { BoardSize, GameRecord } from '../core/record.ts';
 
 const game = (seed: number, n: BoardSize, moves: string): GameRecord => ({
-  version: 1, seed, n, colors: 7, first: 0,
-  sides: [{ kind: 'human' }, { kind: 'bot', level: 5 }],
+  version: 2, seed, n, colors: 7, first: 0,
+  sides: [{ kind: 'human' }, { kind: 'bot', level: 9 }],
   moves: [...moves].map(Number),
 });
 

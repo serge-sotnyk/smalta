@@ -2,7 +2,8 @@
 // and the wiring between the match, the skin, the HUD, sound and storage.
 
 import { legalColors, type Player } from '../core/engine.ts';
-import { COLOR_COUNTS, continues, LEVELS, SIZES, type BotLevel, type GameRecord, type Side } from '../core/record.ts';
+import { LEVELS, type BotLevel } from '../core/levels.ts';
+import { COLOR_COUNTS, continues, SIZES, type GameRecord, type Side } from '../core/record.ts';
 import { Actor, tonesOf } from '../actors/actor.ts';
 import { BOT_FIGURES, HUMAN_FIGURES, type FigureId } from '../actors/cast.ts';
 import { Sound } from '../audio/sound.ts';
@@ -10,16 +11,16 @@ import { boardAddress, parseAddress, randomSeed, type SharedBoard } from '../gam
 import { BotClient } from '../game/bot-client.ts';
 import { Match, TIMING, type MatchEvent } from '../game/match.ts';
 import { reachableGroup } from '../game/reach.ts';
-import { GAME_KEY, loadGame, loadSettings, MODES, saveGame, saveSettings, SKIN_IDS, VOLUMES, type Pace, type Settings } from '../game/storage.ts';
+import { FIRST_MOVES, GAME_KEY, loadGame, loadSettings, MODES, saveGame, saveSettings, SKIN_IDS, VOLUMES, type Pace, type Settings } from '../game/storage.ts';
 import { applyUpdate, canInstall, fullscreenAvailable, install, packaged, PUBLIC_SITE, startApp, television, toggleFullscreen, updateReady } from '../platform/app.ts';
 import { SKINS } from '../skins/index.ts';
 import type { Skin } from '../skins/skin.ts';
 import type { View } from '../skins/view.ts';
 import { h } from './dom.ts';
-import { Hud } from './hud.ts';
+import { Hud, type SoundKind } from './hud.ts';
 import { pickLanguage, STRINGS, type Strings } from './i18n.ts';
 import { computeLayout, screenKind, type Insets, type Layout } from './layout.ts';
-import { action, choice, line, navigable, navigate, volume } from './widgets.ts';
+import { action, choice, line, navigable, navigate, toggle, volume } from './widgets.ts';
 
 type Panel = 'home' | 'settings' | 'rules' | 'pause';
 
@@ -62,6 +63,10 @@ export class App {
   constructor(private readonly root: HTMLElement) {
     this.hud = new Hud(this.skin, this.t, {
       menu: () => this.open('pause'),
+      sound: (kind) => {
+        this.toggleSound(kind);
+        this.sound.ui('press');
+      },
       again: () => this.newGame(),
       same: () => this.newGame(this.match?.record),
       home: () => this.goHome(),
@@ -108,12 +113,20 @@ export class App {
     skin.palette.forEach((c, i) => this.root.style.setProperty(`--c${i}`, c));
     this.sound.configure({ effects: s.effects, music: s.music, voice: skin.voice });
     this.hud.setIcons(s.icons);
+    this.hud.setSound({ music: s.music.on, effects: s.effects.on });
     this.view?.setOptions(this.viewOptions());
     if (changed) {
       this.hud.setText(skin, this.t);
       this.paintWall();
       if (this.match) this.mountView();
     }
+  }
+
+  /** The volume stays as it was for when it is switched on again. */
+  private toggleSound(kind: SoundKind): void {
+    const now = this.settings[kind];
+    this.set(kind, { ...now, on: !now.on });
+    if (this.stack.length > 0) this.render(document.activeElement?.getAttribute('aria-label') ?? undefined);
   }
 
   private viewOptions() {
@@ -130,32 +143,44 @@ export class App {
     return [{ kind: 'human' }, mode === 'two' ? { kind: 'human' } : bot(level)];
   }
 
+  /** Who moves first; null: draw lots, anew every time, on the same board too. Only a person against a bot may choose. */
+  private chosenFirst(sides: readonly [Side, Side]): Player | null {
+    const { first } = this.settings;
+    const me = sides.findIndex((s) => s.kind === 'human');
+    if (first === 'lot' || sides.every((s) => s.kind === 'human') || me < 0) return null;
+    return (first === 'me' ? me : 1 - me) as Player;
+  }
+
   /** A new game with the last settings; `like`: on the same board, against the same opponent. */
   private newGame(like?: GameRecord): void {
     const { shared, settings: s } = this;
+    const sides = like?.sides ?? this.sides();
+    const chosen = this.chosenFirst(sides);
     const record: GameRecord = {
-      version: 1,
+      version: 2,
       seed: like?.seed ?? shared?.seed ?? randomSeed(),
       n: like?.n ?? shared?.n ?? s.n,
       colors: like?.colors ?? shared?.colors ?? s.colors,
-      first: Math.random() < 0.5 ? 0 : 1, // the draw is made anew every time, on the same board too
-      sides: like?.sides ?? this.sides(),
+      first: chosen ?? (Math.random() < 0.5 ? 0 : 1),
+      sides,
       moves: [],
     };
     if (!like && shared) {
       this.shared = null; // the address counts once
       history.replaceState(history.state, '', location.pathname + (television ? '?tv=1' : ''));
     }
-    this.startMatch(record);
+    this.startMatch(record, chosen === null);
   }
 
-  private startMatch(record: GameRecord): void {
+  /** `drawn`: the first move was decided by lot, and the draw is worth showing. */
+  private startMatch(record: GameRecord, drawn = true): void {
     this.match?.destroy();
     this.view?.destroy(); // otherwise it draws the last game once more for the new screen
     this.view = null;
     this.held = false;
     const watching = record.sides.every((x) => x.kind === 'bot');
-    const match = new Match(record, this.bots, { ...TIMING, botPause: watching ? PACE[this.settings.pace].pause : TIMING.botPause });
+    const timing = { ...TIMING, lot: drawn ? TIMING.lot : 800, botPause: watching ? PACE[this.settings.pace].pause : TIMING.botPause };
+    const match = new Match(record, this.bots, timing, undefined, drawn);
     this.match = match;
     this.stack = [];
     this.render();
@@ -340,6 +365,7 @@ export class App {
       line(resume, play),
       choice(t.mode, MODES.map((m) => ({ value: m, label: t.modes[m] })), s.mode, (m) => { this.set('mode', m); again(t.mode); }),
       s.mode === 'bot' && choice(t.opponent, levels, s.level, (l) => { this.set('level', l); again(t.opponent); }, true),
+      s.mode === 'bot' && choice(t.firstMove, FIRST_MOVES.map((f) => ({ value: f, label: t.firstMoves[f] })), s.first, (f) => this.set('first', f)),
       s.mode === 'watch' && choice(t.leftBot, levels, s.watch[0], (l) => { this.set('watch', [l, this.settings.watch[1]]); again(t.leftBot); }, true),
       s.mode === 'watch' && choice(t.rightBot, levels, s.watch[1], (l) => { this.set('watch', [this.settings.watch[0], l]); again(t.rightBot); }, true),
       choice(t.size, SIZES.map((n) => ({ value: n, label: `${n}×${n}` })), s.n, (n) => this.set('n', n)),
@@ -387,8 +413,8 @@ export class App {
       h('div.menu.columns', null,
         choice(t.skin, SKIN_IDS.map((id) => ({ value: id, label: t.skins[id] })), s.skin, (v) => { this.set('skin', v); this.render(this.t.skin); }),
         choice(t.icons, yesNo, s.icons, (v) => this.set('icons', v)),
-        volume(t.effects, VOLUMES, s.effects, (v) => { this.set('effects', v); this.sound.ui('press'); }),
-        volume(t.music, VOLUMES, s.music, (v) => this.set('music', v)),
+        volume('effects', t.effects, VOLUMES, s.effects, (v) => { this.set('effects', v); this.sound.ui('press'); }),
+        volume('music', t.music, VOLUMES, s.music, (v) => this.set('music', v)),
         choice(t.colors, COLOR_COUNTS.map((n) => ({ value: n, label: String(n) })), s.colors, (v) => this.set('colors', v)),
         choice(t.language, (['auto', 'uk', 'en'] as const).map((v) => ({ value: v, label: t.languages[v] })), s.language, (v) => { this.set('language', v); this.render(this.t.language); }),
         line(
@@ -428,6 +454,7 @@ export class App {
       h('h2', null, t.pause),
       h('div.menu', null,
         resume,
+        line(...(['music', 'effects'] as const).map((kind) => toggle(kind, t[kind], this.settings[kind].on, () => this.toggleSound(kind)))),
         line(action(t.newGame, () => this.newGame()), action(t.same, () => this.newGame(match.record))),
         line(action(t.settings, () => this.open('settings')), action(t.rules, () => this.open('rules'))),
         line(!television && share, action(t.toMenu, () => this.goHome())),
@@ -560,8 +587,14 @@ export class App {
       if (!e.repeat && this.back()) e.preventDefault();
       return;
     }
-    if (this.stack.length > 0) return this.menuKey(this.panel, e);
     const { match } = this;
+    // By the place on the keyboard: the letters there depend on the language.
+    if (match && (e.code === 'KeyM' || e.code === 'KeyS')) {
+      if (e.repeat) return;
+      this.toggleSound(e.code === 'KeyM' ? 'music' : 'effects');
+      return this.sound.ui('press');
+    }
+    if (this.stack.length > 0) return this.menuKey(this.panel, e);
     if (!match) return;
     if (!this.hud.result.hidden) return this.menuKey(this.hud.result, e);
     if (!this.hud.transport.hidden) return this.menuKey(this.hud.transport, e);

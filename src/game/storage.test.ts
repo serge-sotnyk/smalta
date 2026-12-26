@@ -9,8 +9,17 @@ describe('settings', () => {
   });
 
   it('keep the good fields of a damaged record', () => {
-    const s = parseSettings({ n: 32, colors: 12, level: 9, skin: 'paper', music: { on: false, volume: 99 }, watch: [5] });
+    const s = parseSettings({ version: 2, n: 32, colors: 12, level: 10, first: 'nobody', skin: 'paper', music: { on: false, volume: 99 }, watch: [5] });
     expect(s).toEqual({ ...DEFAULTS, n: 32, skin: 'paper', music: { on: false, volume: DEFAULTS.music.volume }, watch: [5, DEFAULTS.watch[1]] });
+  });
+});
+
+describe('settings of the time of six levels', () => {
+  it('keep the same animals', () => {
+    expect(parseSettings({ level: 2, watch: [5, 0] })).toEqual({ ...DEFAULTS, level: 3, watch: [9, 0] });
+    expect(parseSettings({ level: 6 }).level).toBe(DEFAULTS.level);
+    const now = parseSettings({ level: 2 });
+    expect(parseSettings(JSON.parse(JSON.stringify(now)))).toEqual(now);
   });
 });
 

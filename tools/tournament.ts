@@ -1,63 +1,110 @@
-// Plays the bot levels against each other: `npm run tournament`.
+// Plays the levels against each other: `npm run tournament`. About two minutes; half of the processor's cores work.
 //
-//   npm run tournament                 the whole table (32×32 takes a few minutes)
+//   npm run tournament                 the whole table
 //   npm run tournament -- 8 16         only these board sizes
 //   npm run tournament -- 16 --games 40
 
-import { pathToFileURL } from 'node:url';
+import { fork } from 'node:child_process';
+import { availableParallelism } from 'node:os';
+import { fileURLToPath } from 'node:url';
 import { applyMove, createGame, createRng, randomCells, winner, type Player } from '../src/core/engine.ts';
-import { BOTS, type Bot } from '../src/core/bots.ts';
+import { LEVELS, opponent, type BotLevel } from '../src/core/levels.ts';
 
-/** Every board is played twice, with the sides swapped. */
-export function duel(a: Bot, b: Bot, o: { n: number; colors: number; boards: number; seed?: number }) {
-  const rng = createRng(o.seed ?? 1);
-  const r = { win: 0, loss: 0, draw: 0, unfinished: 0, moves: 0, slowest: 0 };
-  for (let g = 0; g < o.boards; g++) {
-    const cells = randomCells(o.n, o.colors, rng);
+/** Boards `from`..`to` for one level against the one below; every board is played twice, with the sides swapped. */
+interface Job {
+  n: number;
+  level: number;
+  from: number;
+  to: number;
+}
+interface Result {
+  games: number;
+  points: number;
+  /** Games won by the player who moved first. */
+  first: number;
+  unfinished: number;
+  moves: number;
+  slowest: number;
+}
+const COLORS = 7;
+
+export function duel({ n, level, from, to }: Job): Result {
+  const r: Result = { games: 0, points: 0, first: 0, unfinished: 0, moves: 0, slowest: 0 };
+  const [upper, lower] = [opponent(level as BotLevel), opponent((level - 1) as BotLevel)];
+  for (let board = from; board < to; board++) {
+    const cells = randomCells(n, COLORS, createRng(board * 7919 + n));
     for (const side of [0, 1] as Player[]) {
-      let s = createGame(cells, o.n, o.colors);
+      const rng = createRng(board * 104729 + level * 1009 + side);
+      let s = createGame(cells, n, COLORS);
       let m = 0;
       for (; winner(s) === null && m < 1000; m++) {
         const t = performance.now();
-        const c = (s.turn === side ? a : b)(s, rng);
+        const c = (s.turn === side ? upper : lower)(s, rng);
         if (s.turn === side) r.slowest = Math.max(r.slowest, performance.now() - t);
         s = applyMove(s, c).state;
       }
-      r.moves += m;
       const w = winner(s);
+      r.games++;
+      r.moves += m;
       if (w === null) r.unfinished++;
-      else if (w === 'draw') r.draw++;
-      else if (w === side) r.win++;
-      else r.loss++;
+      r.points += w === side ? 1 : w === 'draw' || w === null ? 0.5 : 0;
+      if (w === 0) r.first++;
     }
   }
   return r;
 }
 
-/** Games per pair of levels, as measured for the table in docs/decisions.md. */
-const GAMES: Record<number, number> = { 8: 400, 16: 300, 32: 30 };
+/** Games per pair of levels: enough to see a step that went wrong; the table in docs/decisions.md took twice as many. */
+const GAMES: Record<number, number> = { 8: 1000, 16: 600, 32: 200 };
+const CHUNK = 10; // boards at a time
 
-function main(args: string[]): void {
+async function main(args: string[]): Promise<void> {
   const at = args.indexOf('--games');
   const games = at >= 0 ? Number(args.splice(at, 2)[1]) : null;
   const sizes = args.length > 0 ? args.map(Number) : [8, 16, 32];
-  const levels = Object.entries(BOTS) as [string, Bot][];
-  console.log('Share of games each level wins against the one below it (7 colours, sides swapped)\n');
-  console.log(['board', 'games', ...levels.slice(1).map(([name], i) => `${i + 2}>${i + 1} ${name}`), 'moves', 'slowest'].join('\t'));
+  const jobs: Job[] = [];
   for (const n of sizes) {
-    const count = games ?? GAMES[n] ?? 100;
-    const row: string[] = [];
-    let moves = 0;
-    let slowest = 0;
-    for (let i = 1; i < levels.length; i++) {
-      const r = duel(levels[i]![1], levels[i - 1]![1], { n, colors: 7, boards: Math.ceil(count / 2) });
-      const total = r.win + r.loss + r.draw + r.unfinished;
-      row.push(`${Math.round((100 * r.win) / total)}%${r.unfinished > 0 ? ` (${r.unfinished} unfinished)` : ''}`.padEnd(levels[i]![0].length + 4));
-      moves += r.moves / total / (levels.length - 1);
-      slowest = Math.max(slowest, r.slowest);
+    const boards = Math.ceil((games ?? GAMES[n] ?? 100) / 2);
+    for (let from = 0; from < boards; from += CHUNK) {
+      for (let level = 1; level < LEVELS.length; level++) jobs.push({ n, level, from, to: Math.min(boards, from + CHUNK) });
     }
-    console.log([`${n}×${n}`, count, ...row, moves.toFixed(0), `${slowest.toFixed(0)} ms`].join('\t'));
+  }
+  const table = new Map<string, Result>();
+  await Promise.all(Array.from({ length: Math.max(1, availableParallelism() >> 1) }, () => new Promise<void>((resolve, reject) => {
+    const child = fork(fileURLToPath(import.meta.url));
+    let job: Job | undefined;
+    const next = (): void => {
+      job = jobs.shift();
+      if (job) child.send(job);
+      else child.disconnect();
+    };
+    child.on('message', (r: Result) => {
+      const key = `${job!.n} ${job!.level}`;
+      const sum = table.get(key);
+      if (!sum) table.set(key, r);
+      else {
+        for (const k of ['games', 'points', 'first', 'unfinished', 'moves'] as const) sum[k] += r[k];
+        sum.slowest = Math.max(sum.slowest, r.slowest);
+      }
+      next();
+    });
+    child.on('error', reject);
+    child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`a player's process ended with ${code}`))));
+    next();
+  })));
+
+  console.log(`Share of games each level wins against the one below it (${COLORS} colours, sides swapped)\n`);
+  console.log(['board', 'games', ...LEVELS.slice(1), 'first', 'moves', 'slowest'].map((s) => s.padEnd(8)).join(''));
+  for (const n of sizes) {
+    const row = LEVELS.slice(1).map((_, i) => table.get(`${n} ${i + 1}`)!);
+    const total = (k: 'games' | 'first' | 'moves'): number => row.reduce((sum, r) => sum + r[k], 0);
+    const lost = row.reduce((sum, r) => sum + r.unfinished, 0);
+    console.log([
+      `${n}×${n}`, String(row[0]!.games), ...row.map((r) => `${Math.round((100 * r.points) / r.games)}%`),
+      `${Math.round((100 * total('first')) / total('games'))}%`, (total('moves') / total('games')).toFixed(0), `${Math.max(...row.map((r) => r.slowest)).toFixed(0)} ms`,
+    ].map((s) => s.padEnd(8)).join('') + (lost > 0 ? `${lost} unfinished` : ''));
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main(process.argv.slice(2));
+if (process.send) process.on('message', (job: Job) => process.send!(duel(job)));
+else await main(process.argv.slice(2));

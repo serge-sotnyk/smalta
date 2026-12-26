@@ -3,15 +3,16 @@
 // reported as an event, and skins, the score, sound and storage listen.
 
 import { applyMove, legalColors, winner, type GameState, type MoveResult, type Player } from '../core/engine.ts';
-import { replay, type BotLevel, type GameRecord } from '../core/record.ts';
+import type { BotLevel } from '../core/levels.ts';
+import { replay, type GameRecord } from '../core/record.ts';
 
 export type Outcome = Player | 'draw';
 
 export type MatchEvent =
   /** The board is set. `resumed`: a saved game goes on, there is no draw for the first move. */
   | { type: 'start'; state: GameState; record: GameRecord; resumed: boolean }
-  /** The draw for the first move is being shown. */
-  | { type: 'lot'; first: Player }
+  /** Who moves first is being shown: `drawn` by lot, or settled beforehand. */
+  | { type: 'lot'; first: Player; drawn: boolean }
   | { type: 'turn'; player: Player; state: GameState; human: boolean }
   /** What a colour would capture, for the player to move; null: nothing is being looked at. */
   | { type: 'preview'; player: Player; preview: { color: number; result: MoveResult } | null }
@@ -56,6 +57,7 @@ export class Match {
     private readonly bots: BotPlayer,
     readonly timing: MatchTiming = { ...TIMING },
     private readonly now: () => number = () => performance.now(),
+    private readonly drawn = true,
   ) {
     this.record = { ...record, moves: [...record.moves] };
     this.resumed = record.moves.length > 0;
@@ -85,7 +87,7 @@ export class Match {
     this.emit({ type: 'start', state: this.state, record: this.record, resumed: this.resumed });
     if (this.resumed) return this.nextTurn();
     this.phase = 'lot';
-    this.emit({ type: 'lot', first: this.record.first });
+    this.emit({ type: 'lot', first: this.record.first, drawn: this.drawn });
     this.after(this.timing.lot, () => this.nextTurn());
   }
 

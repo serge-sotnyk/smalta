@@ -72,6 +72,16 @@ class Game {
     });
   }
 
+  /** What the switches show and what is remembered: "music effects", + on, - off. */
+  sounds(): Promise<string> {
+    return this.page.evaluate(() => {
+      const shown = [...document.querySelectorAll('.sound-button')].map((b) => (b.getAttribute('aria-pressed') === 'true' ? '+' : '-')).join('');
+      const s = JSON.parse(localStorage['smalta.settings'] ?? '{}');
+      const kept = [s.music, s.effects].map((v) => (v?.on === false ? '-' : '+')).join('');
+      return shown === kept ? shown : `${shown} shown, ${kept} kept`;
+    });
+  }
+
   /** Waits for a person's turn or the end; false when the game is over. */
   async turn(): Promise<boolean> {
     await this.page.waitForFunction(() => {
@@ -94,6 +104,12 @@ class Game {
       }
       for (const e of document.querySelectorAll('.info > *, .option, .label, .caption')) {
         if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline') bad.push(`"${e.textContent}" is cut`);
+      }
+      // A menu keeps the margin of its panel: some TVs cut the edges off.
+      for (const e of document.querySelectorAll('.panel > .menu')) {
+        const [r, panel] = [e.getBoundingClientRect(), e.parentElement!.getBoundingClientRect()];
+        const { paddingTop, paddingBottom } = getComputedStyle(e.parentElement!);
+        if (r.top < panel.top + parseFloat(paddingTop) - 1 || r.bottom > panel.bottom - parseFloat(paddingBottom) + 1) bad.push('the menu lies on the margin of the screen');
       }
       // The layers of the board lie exactly on each other: no style of the page may move or squeeze one of them.
       for (const e of document.querySelectorAll<HTMLElement>('.view .layer, .view .actor')) {
@@ -138,6 +154,15 @@ const scenarios: Scenario[] = [
     let moves = 0;
     while (await g.turn()) {
       const before = (await g.state()).score;
+      if (moves === 0) {
+        await g.page.locator('.sound-button').nth(0).click();
+        g.check(await g.sounds() === '-+', `after a click on the music: ${await g.sounds()}`);
+        await g.page.locator('.sound-button').nth(1).click();
+        g.check(await g.sounds() === '--', `after a click on the sounds: ${await g.sounds()}`);
+        await g.shot('silent');
+        await g.page.locator('.sound-button').nth(0).click();
+        g.check(await g.sounds() === '+-', `after another click on the music: ${await g.sounds()}`);
+      }
       if (moves === 1) {
         // Over the board: the group under the pointer lights up, a click takes it.
         const box = (await g.page.locator('.board-touch').boundingBox())!;
@@ -201,6 +226,11 @@ const scenarios: Scenario[] = [
 
   ['keyboard', { viewport: { width: 740, height: 360 }, settings: { ...quick, skin: 'stitch' } }, async (g) => {
     await g.keys('Enter');
+    await g.turn();
+    await g.keys('KeyM');
+    g.check(await g.sounds() === '-+', `M: ${await g.sounds()}`);
+    await g.keys('KeyS', 'KeyM', 'Escape', 'KeyS', 'Escape');
+    g.check(await g.sounds() === '++' && (await g.state()).panel === '', `S, M, and S in the menu: ${await g.sounds()}`);
     while (await g.turn()) {
       const { legal } = await g.state();
       const taken = legal.indexOf(false);
@@ -222,8 +252,9 @@ const scenarios: Scenario[] = [
     // Only arrows, OK and Back, from the first screen to the result and through every menu.
     g.check(await g.focused() === 'Play', `the focus starts on "${await g.focused()}"`);
     await g.shot('home');
-    await g.keys('ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowLeft'); // mode, opponent, size: 8×8
-    g.check(await g.focused() === 'Board', `the third control is "${await g.focused()}"`);
+    await g.fits('home');
+    await g.keys('ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowLeft'); // mode, opponent, first move, size: 8×8
+    g.check(await g.focused() === 'Board', `the fourth control is "${await g.focused()}"`);
     await g.keys('ArrowDown', 'Enter');
     await g.fits('settings');
     await g.shot('settings');
@@ -246,7 +277,12 @@ const scenarios: Scenario[] = [
         await g.shot('cursor');
         await g.keys('Escape');
         g.check((await g.state()).panel.includes('pause'), 'Back does not open the menu');
+        await g.fits('pause');
+        await g.keys('ArrowDown', 'Enter');
+        g.check(await g.sounds() === '-+' && await g.focused() === 'Music', `the music cannot be switched off with a remote: ${await g.sounds()}, focus on "${await g.focused()}"`);
         await g.shot('pause');
+        await g.keys('ArrowRight', 'Enter', 'ArrowLeft', 'Enter');
+        g.check(await g.sounds() === '+-', `the switches of the menu: ${await g.sounds()}`);
         await g.keys('Escape');
         await g.wait(300);
       }
@@ -307,6 +343,52 @@ const scenarios: Scenario[] = [
     await g.wait(100);
     g.check((await g.state()).score[0]! > score[0]!, 'no move after the change of skin');
     // A page left at the very start of a game has nothing to resume.
+  }],
+
+  ['first-move', { viewport: { width: 1366, height: 768 }, settings: quick }, async (g) => {
+    for (const [choice, first] of [['Твій', 0], ['Суперника', 1], ['Твій', 0], ['Суперника', 1]] as const) {
+      await g.page.click(`.option:has-text("${choice}")`);
+      await g.fits('home');
+      await g.page.locator('.button.play').last().click(); // the first one goes on with the saved game, if there is one
+      await g.wait(250);
+      const lot = await g.page.evaluate(() => document.querySelector('.lot-text')?.textContent ?? '');
+      g.check(lot === (first === 0 ? 'Твій перший хід' : 'Хом’як: перший хід'), `"${choice}": "${lot}"`);
+      if (choice === 'Суперника') await g.shot('settled');
+      await g.turn();
+      const marks = await g.page.evaluate(() => [...document.querySelectorAll('.first')].map((e) => e.textContent));
+      g.check(marks.join('|') === (first === 0 ? 'починаєш|' : '|починає'), `"${choice}": the marks are "${marks.join('|')}"`);
+      const moved = (await g.page.evaluate(() => (JSON.parse(localStorage['smalta.game']) as { moves: number[] }).moves.length));
+      g.check(moved === first, `"${choice}": ${moved} moves before the person's turn`);
+      await g.keys('Escape');
+      await g.page.click('.panel .button:has-text("Головне меню")');
+    }
+  }],
+
+  // Every opponent has a description of its own; the longest one must not push the menu off the smallest screen.
+  ...(['uk', 'en'] as const).flatMap((language) => ([[320, 568], [568, 320]] as const).map(([width, height]): Scenario => [
+    `opponents-${width}x${height}-${language}`, { viewport: { width, height }, settings: { ...quick, version: 2, level: 0, language } }, async (g) => {
+      for (let level = 1; level <= 10; level++) {
+        const shown = await g.page.evaluate(() => document.querySelector('.menu')?.textContent ?? '');
+        g.check(shown.includes(`${level}. `), `level ${level} is not on the menu`);
+        await g.fits(`home, level ${level}`);
+        await g.page.focus(`[aria-label^="${language === 'uk' ? 'Суперник' : 'Opponent'}"]`);
+        await g.keys('ArrowRight');
+      }
+    },
+  ])),
+
+  ['six-levels', { viewport: { width: 1366, height: 768 }, settings: { n: 8, level: 5, language: 'uk' } }, async (g) => {
+    // Settings and a game saved when there were six levels: the Dragon was the sixth.
+    await g.page.evaluate(() => (localStorage['smalta.game'] = JSON.stringify({ version: 1, seed: 194, n: 8, colors: 7, first: 0, sides: [{ kind: 'human' }, { kind: 'bot', level: 2 }], moves: [4, 6] })));
+    await g.page.reload();
+    await g.page.waitForSelector('.button.play');
+    const name = (): Promise<string> => g.page.evaluate(() => document.querySelector('.cast .p1 b')?.textContent ?? '');
+    g.check(await name() === 'Змій', `the opponent of the old settings is "${await name()}"`);
+    await g.shot('home');
+    await g.keys('Enter');
+    await g.turn();
+    const inGame = await g.page.evaluate(() => document.querySelector('.info.p1 .name')?.textContent);
+    g.check(inGame === 'Сова', `the opponent of the old game is "${inGame}"`);
   }],
 
   ['two-players', { viewport: { width: 768, height: 1024 }, settings: { ...quick, mode: 'two' } }, async (g) => {

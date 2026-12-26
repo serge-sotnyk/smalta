@@ -9,7 +9,7 @@ import { moveRng, openingState, type BoardSize, type GameRecord } from '../src/c
 const PLAYERS = [BOTS.influence, BOTS.cutter] as const;
 
 function record(seed: number, n: BoardSize): { game: GameRecord; worth: number } {
-  const game: GameRecord = { version: 1, seed, n, colors: 7, first: 0, sides: [{ kind: 'human' }, { kind: 'bot', level: 3 }], moves: [] };
+  const game: GameRecord = { version: 2, seed, n, colors: 7, first: 0, sides: [{ kind: 'human' }, { kind: 'bot', level: 5 }], moves: [] };
   let s = openingState(game);
   const cut = [0, 0];
   while (winner(s) === null && game.moves.length < 300) {

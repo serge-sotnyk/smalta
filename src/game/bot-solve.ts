@@ -2,7 +2,8 @@
 
 import { BOTS } from '../core/bots.ts';
 import type { GameState } from '../core/engine.ts';
-import { LEVELS, moveRng, type BotLevel, type BotName } from '../core/record.ts';
+import { mindOf, type BotLevel, type BotName } from '../core/levels.ts';
+import { moveRng } from '../core/record.ts';
 
 export interface BotRequest {
   id: number;
@@ -24,12 +25,16 @@ export const STAND_IN: Partial<Record<BotName, BotName>> = {
   lookahead: 'greedy',
   cutter: 'influence',
   influence3: 'influence',
+  influence4: 'influence',
+  influence5: 'influence',
+  sprinter: 'influence',
 };
 
-/** Answers with the stand-in's move first (if the level has one), then with the real one. */
+/** Answers with the stand-in's move first (if it thinks for long), then with the real one. */
 export function solve(r: BotRequest, reply: (r: BotReply) => void): void {
-  const name = LEVELS[r.level]!;
+  const rng = moveRng(r);
+  const name = mindOf(r.level, r.state.n, rng);
   const quick = STAND_IN[name];
   if (quick) reply({ id: r.id, color: BOTS[quick](r.state, moveRng(r)), final: false });
-  reply({ id: r.id, color: BOTS[name](r.state, moveRng(r)), final: true });
+  reply({ id: r.id, color: BOTS[name](r.state, rng), final: true });
 }

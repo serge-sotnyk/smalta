@@ -194,6 +194,23 @@ button {
   stroke-width: 2.6;
   stroke-linecap: round;
 }
+.sound-button svg {
+  fill: currentColor;
+  stroke: none;
+}
+.sound-button .w,
+.toggle .w {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.sound-button.off svg {
+  opacity: 0.55;
+}
+/* A remote cannot get to them: there the switches are in the menu, right under "Continue". */
+.tv .sound-button {
+  display: none;
+}
 
 .palette {
   position: absolute;
@@ -318,6 +335,7 @@ button {
   55% { transform: perspective(600px) translateY(-40%) rotateY(calc(var(--turn) * 0.7)) scale(1.15); }
   to { transform: perspective(600px) translateY(0) rotateY(var(--turn)) scale(1); }
 }
+.token.settled,
 .calm .token {
   animation-duration: 0.01s;
 }
@@ -450,6 +468,25 @@ button {
 }
 .button.play .label {
   font-size: 1.3em;
+}
+.toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5em;
+}
+.toggle svg {
+  flex: none;
+  width: 1.5em;
+  height: 1.5em;
+  fill: currentColor;
+}
+.toggle.off svg,
+.toggle.off .label {
+  opacity: 0.55;
+}
+.toggle.off .label {
+  text-decoration: line-through;
 }
 
 .choice {
@@ -640,12 +677,12 @@ button {
   font-size: 0.95em;
 }
 [data-kind='wide'] .panel.home {
-  grid-template-columns: 1fr minmax(0, 29em) 1fr;
-  grid-template-rows: 26% 1fr;
+  grid-template-columns: 1fr minmax(0, 30em) 1fr;
+  grid-template-rows: 23% 1fr;
 }
 [data-kind='wide'] .panel.home .title {
   grid-column: 1 / 4;
-  width: min(100%, 118vh);
+  width: min(100%, 106vh);
 }
 [data-kind='wide'] .cast {
   display: contents;
@@ -667,6 +704,18 @@ button {
   grid-column: 2;
   grid-row: 2;
   width: 100%;
+  gap: 0.45em;
+}
+/* Six rows have to stay off the edge, which some TVs cut. */
+[data-kind='wide'] .panel.home .choice {
+  min-height: 2.5em;
+  line-height: 1.1;
+}
+[data-kind='wide'] .panel.home .button {
+  min-height: 2.6em;
+}
+[data-kind='wide'] .panel.home .button.play {
+  min-height: 3em;
 }
 [data-kind='low'] .panel.home {
   grid-template-columns: 1fr minmax(0, 24em);

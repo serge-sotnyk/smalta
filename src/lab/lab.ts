@@ -168,7 +168,7 @@ export class Lab {
   private sample(skin: Skin): Sample {
     const wall = h('canvas.wall');
     const stage = h('div.stage', { inert: true, 'aria-hidden': 'true' });
-    const hud = new Hud(skin, STRINGS[this.language], { menu: nothing, again: nothing, same: nothing, home: nothing, pace: nothing, hold: nothing });
+    const hud = new Hud(skin, STRINGS[this.language], { menu: nothing, sound: nothing, again: nothing, same: nothing, home: nothing, pace: nothing, hold: nothing });
     const name = STRINGS[this.language].skins[skin.id];
     const link = h('a.pick', {
       href: './', title: this.t.choose, 'data-nav': true,

@@ -2,12 +2,10 @@
 // moves describe it completely: the board and every position follow from them.
 
 import { applyMove, createGame, createRng, randomCells, winner, type GameState, type Player } from './engine.ts';
-import { BOTS } from './bots.ts';
+import { LEVELS, type BotLevel } from './levels.ts';
 
-export type BotLevel = 0 | 1 | 2 | 3 | 4 | 5;
-export type BotName = keyof typeof BOTS;
-/** Level → bot, from the weakest to the strongest. */
-export const LEVELS = Object.keys(BOTS) as BotName[];
+/** There were six levels once: where each of them stands among the ten. */
+export const FROM_SIX: readonly BotLevel[] = [0, 1, 3, 5, 7, 9];
 
 export type Side = { kind: 'human' } | { kind: 'bot'; level: BotLevel };
 
@@ -17,7 +15,8 @@ export type BoardSize = (typeof SIZES)[number];
 export type ColorCount = (typeof COLOR_COUNTS)[number];
 
 export interface GameRecord {
-  version: 1;
+  /** 1 was the same with six levels. */
+  version: 2;
   seed: number;
   n: BoardSize;
   colors: ColorCount;
@@ -58,10 +57,18 @@ const isSide = (s: unknown): s is Side => {
   return side?.kind === 'bot' && Number.isInteger(side.level) && (side.level as number) >= 0 && (side.level as number) < LEVELS.length;
 };
 
+/** A record of the time of six levels: the same animal goes on playing. */
+function fromSix(data: object): Partial<GameRecord> {
+  const { sides } = data as { sides?: unknown };
+  const now = (s: { kind?: unknown; level?: number } | null): unknown => (s?.kind === 'bot' ? { ...s, level: FROM_SIX[s.level!] } : s);
+  return { ...data, version: 2, sides: (Array.isArray(sides) ? sides.map(now) : sides) as GameRecord['sides'] };
+}
+
 /** Reads a stored record; null if it is damaged or comes from another version. */
 export function parseRecord(data: unknown): GameRecord | null {
-  const r = data as Partial<GameRecord> | null;
-  if (typeof r !== 'object' || r === null || r.version !== 1) return null;
+  if (typeof data !== 'object' || data === null) return null;
+  const r = (data as { version?: unknown }).version === 1 ? fromSix(data) : (data as Partial<GameRecord>);
+  if (r.version !== 2) return null;
   if (!SIZES.includes(r.n as BoardSize) || !COLOR_COUNTS.includes(r.colors as ColorCount)) return null;
   if (!Number.isInteger(r.seed) || (r.first !== 0 && r.first !== 1)) return null;
   if (!Array.isArray(r.sides) || r.sides.length !== 2 || !r.sides.every(isSide)) return null;

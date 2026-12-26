@@ -143,6 +143,26 @@ export function target(id: FigureId, mood: Mood, t: number, age: number): Pose {
       if (calm) p.special = 0.25 + 0.2 * sin(t * 9) * (floor(t / 1.7) % 2);
       if (mood === 'think') p.gazeY = 0.5;
       break;
+    case 'hare': // cannot sit still: a quick hop now and then, one ear always listening
+      if (calm) {
+        const hop = (t * 0.55) % 1;
+        if (hop < 0.12) p.jump += 7 * sin((hop / 0.12) * Math.PI);
+        p.special = abs(sin(t * 0.8));
+      }
+      if (mood === 'think') p.head = (floor(t * 1.2) % 2 === 0 ? -1 : 1) * 0.12; // this way or that way
+      break;
+    case 'beaver': // slaps its tail, gnaws while thinking
+      p.tail = calm ? -Math.max(0, sin(t * 1.9)) * 0.22 : p.tail * 0.3; // the tail is long: lower it would leave the picture
+      if (mood === 'think') p.nod = abs(sin(t * 9)) * 3;
+      break;
+    case 'raccoon': // looks over its shoulder
+      if (calm) p.gazeX = look(6) > 0.2 ? -0.9 : p.gazeX;
+      p.tail = sin(t * 2.2) * 0.12;
+      break;
+    case 'bat': // wraps itself in its wings and dozes; wakes up to think
+      p.arms = Math.max(p.arms, mood === 'think' ? 0.25 + sin(t * 6) * 0.12 : 0);
+      if (mood === 'idle') p.lid = Math.max(p.lid, 0.15 + sin(t * 0.8) * 0.25);
+      break;
     case 'owl': // turns its whole head; blinks slowly
       if (mood === 'think') p.head = sin(t * 1.1) * 0.42;
       p.lid = Math.max(p.lid, calm ? Math.max(0, sin(t * 0.9) - 0.75) * 3 : 0);
@@ -212,6 +232,16 @@ export function joints(id: FigureId, p: Pose, t: number): Record<string, JointMo
       j.armL = { r: p.arms * 0.5 };
       j.armR = { r: -Math.max(p.arms, p.reach) * 0.5 };
       j.seed = { dy: -p.arms * 34, r: p.arms * 0.2 };
+      break;
+    case 'hare':
+      j.earL = { r: -p.ears * 1.5 - 0.04 };
+      j.earR = { r: p.ears * 1.5 + 0.06 + p.special * 0.22 };
+      break;
+    case 'bat':
+      j.earL = { r: -p.ears * 0.4 };
+      j.earR = { r: p.ears * 0.4 };
+      j.armL = { r: p.arms * 0.45 };
+      j.armR = { r: -Math.max(p.arms, p.reach) * 0.45 };
       break;
     case 'crab':
       j.jawL = { r: p.special * 0.55 };

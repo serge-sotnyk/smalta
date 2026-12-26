@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { legalColors, winner, type GameState } from '../core/engine.ts';
-import { parseRecord, replay, type BotLevel, type GameRecord } from '../core/record.ts';
+import type { BotLevel } from '../core/levels.ts';
+import { parseRecord, replay, type GameRecord } from '../core/record.ts';
 import { BotClient, type WorkerLike } from './bot-client.ts';
 import { solve, type BotRequest } from './bot-solve.ts';
 import { Match, TIMING, type BotPlayer, type MatchEvent } from './match.ts';
 
 const record = (over: Partial<GameRecord> = {}): GameRecord => ({
-  version: 1, seed: 5, n: 8, colors: 7, first: 0, sides: [{ kind: 'human' }, { kind: 'bot', level: 1 }], moves: [], ...over,
+  version: 2, seed: 5, n: 8, colors: 7, first: 0, sides: [{ kind: 'human' }, { kind: 'bot', level: 1 }], moves: [], ...over,
 });
 const firstLegal: BotPlayer = { choose: (s) => Promise.resolve(legalColors(s)[0]!), cancel: () => undefined };
 
@@ -90,6 +91,18 @@ describe('match', () => {
     expect(again.match.state).toEqual(match.state);
   });
 
+  it('says whether the first move was drawn by lot', () => {
+    const lots = [true, false].map((drawn) => {
+      const events: MatchEvent[] = [];
+      const match = new Match(record({ first: 1 }), { choose: () => new Promise(() => undefined), cancel: () => undefined }, undefined, undefined, drawn);
+      match.on((e) => events.push(e));
+      match.start();
+      match.destroy();
+      return events.find((e) => e.type === 'lot');
+    });
+    expect(lots).toEqual([{ type: 'lot', first: 1, drawn: true }, { type: 'lot', first: 1, drawn: false }]);
+  });
+
   it('two bots play to the end, and the record replays to the same position', async () => {
     const greedy: BotPlayer = { choose: (s, level, r) => Promise.resolve(answerOf(s, level, r)), cancel: () => undefined };
     const { match, events } = watch(record({ sides: [{ kind: 'bot', level: 1 }, { kind: 'bot', level: 0 }] }), greedy);
@@ -125,9 +138,9 @@ describe('bot client', () => {
 
   it('waits for the full answer when it comes in time', async () => {
     const { create, log } = slow(1000);
-    const choice = new BotClient(create).choose(state, 5, { seed: 5, moves: [] });
+    const choice = new BotClient(create).choose(state, 9, { seed: 5, moves: [] });
     await vi.advanceTimersByTimeAsync(1001);
-    expect(await choice).toBe(answer(5));
+    expect(await choice).toBe(answer(9));
     expect(log.terminated).toBe(0);
   });
 
@@ -135,7 +148,7 @@ describe('bot client', () => {
     const { create, log } = slow(60_000);
     const client = new BotClient(create);
     let color: number | null = null;
-    void client.choose(state, 5, { seed: 5, moves: [] }).then((c) => (color = c));
+    void client.choose(state, 9, { seed: 5, moves: [] }).then((c) => (color = c));
     await vi.advanceTimersByTimeAsync(1499);
     expect(color).toBeNull();
     await vi.advanceTimersByTimeAsync(2);

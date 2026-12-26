@@ -7,7 +7,7 @@ minutes.
 
 **Play: <https://serge-sotnyk.github.io/smalta/>** (also `skins.html` there: one recorded game in all skins side by side)
 
-- Against the computer (six opponents, each with a way of playing), two people on one device, or two bots to watch.
+- Against the computer (ten opponents, each with a way of playing), two people on one device, or two bots to watch.
 - Boards of 8×8, 16×16 and 32×32 tiles, 6 to 8 colours. The colours can be told apart with colour blindness; marks on
   the tiles can be switched on as well.
 - Three skins, sounds and generated music, Ukrainian and English.
@@ -21,7 +21,7 @@ minutes.
 |---|---|
 | Mouse | point at a colour or a tile to see what it takes, click to move |
 | Touch | a tap on a colour moves at once; a tap on a tile shows the capture, a second one moves |
-| Keyboard | `1`–`8` move at once; `←` `→` choose, `Enter` moves; `Esc` menu |
+| Keyboard | `1`–`8` move at once; `←` `→` choose, `Enter` moves; `M` music, `S` sounds; `Esc` menu |
 | TV remote | `←` `→` choose, OK moves, Back opens the menu or goes back |
 
 ## Development

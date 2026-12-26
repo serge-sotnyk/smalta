@@ -14,10 +14,14 @@ import { makeCanvas, type Skin } from '../skins/skin.ts';
 import type { Strings } from './i18n.ts';
 import type { Layout } from './layout.ts';
 import { h, place } from './dom.ts';
-import { action, choice, line } from './widgets.ts';
+import { action, choice, line, soundIcon } from './widgets.ts';
+
+export type SoundKind = 'music' | 'effects';
+const SOUND_KINDS: readonly SoundKind[] = ['music', 'effects'];
 
 export interface HudActions {
   menu(): void;
+  sound(kind: SoundKind): void;
   again(): void;
   same(): void;
   home(): void;
@@ -38,6 +42,8 @@ export class Hud {
   readonly transport = h('div.transport', { hidden: true });
   private readonly lot = h('div.lot', { hidden: true });
   private readonly menuButton: HTMLButtonElement;
+  private readonly soundButtons: HTMLButtonElement[];
+  private audible = { music: true, effects: true };
   private state: GameState | null = null;
   private record: GameRecord | null = null;
   private layout: Layout | null = null;
@@ -62,7 +68,8 @@ export class Hud {
     this.info = [block(0), block(1)];
     this.menuButton = h('button.menu-button', { type: 'button', tabindex: -1, onclick: () => actions.menu() });
     this.menuButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></svg>';
-    this.root.append(...this.info, this.palette, this.board, this.transport, this.result, this.lot, this.menuButton);
+    this.soundButtons = SOUND_KINDS.map((kind) => h('button.menu-button.sound-button', { type: 'button', tabindex: -1, onclick: () => actions.sound(kind) }));
+    this.root.append(...this.info, this.palette, this.board, this.transport, this.result, this.lot, ...this.soundButtons, this.menuButton);
     this.setText(skin, t);
   }
 
@@ -72,6 +79,7 @@ export class Hud {
     this.t = t;
     this.menuButton.setAttribute('aria-label', t.menu);
     this.menuButton.title = `${t.menu} (Esc)`;
+    this.setSound(this.audible);
     this.board.setAttribute('aria-label', t.boardLabel);
     this.palette.setAttribute('aria-label', t.paletteLabel);
     if (this.outcome !== null) this.showResult();
@@ -81,6 +89,20 @@ export class Hud {
   setIcons(icons: boolean): void {
     this.icons = icons;
     this.paintStones();
+  }
+
+  /** Shows what is switched off. */
+  setSound(audible: Record<SoundKind, boolean>): void {
+    this.audible = audible;
+    this.soundButtons.forEach((b, i) => {
+      const kind = SOUND_KINDS[i]!;
+      const on = audible[kind];
+      b.innerHTML = soundIcon(kind, on);
+      b.classList.toggle('off', !on);
+      b.setAttribute('aria-label', this.t[kind]);
+      b.setAttribute('aria-pressed', String(on));
+      b.title = `${this.t[kind]}: ${on ? this.t.on : this.t.off} (${kind === 'music' ? 'M' : 'S'})`;
+    });
   }
 
   /** Touch says "tap again" where a mouse needs no hint. */
@@ -102,6 +124,7 @@ export class Hud {
     place(this.transport, l.palette);
     place(this.board, l.board);
     place(this.menuButton, l.menu);
+    this.soundButtons.forEach((b, i) => place(b, l.sound[i]!));
     place(this.lot, l.board);
     // The result takes the palette's place: the final board stays in sight.
     // On a wide screen it may reach under the figures, so that the buttons keep to one line.
@@ -117,7 +140,7 @@ export class Hud {
         this.begin(e.state, e.record);
         break;
       case 'lot':
-        this.showLot(e.first);
+        this.showLot(e.first, e.drawn);
         break;
       case 'turn':
         this.lot.hidden = true;
@@ -191,10 +214,14 @@ export class Hud {
     if (focused) speed.focus();
   }
 
-  private name(p: Player): string {
+  /** The only person of the game: "you", not a name. */
+  private isYou(p: Player): boolean {
     const { sides } = this.record!;
-    const alone = sides.filter((s) => s.kind === 'human').length === 1;
-    return sides[p].kind === 'human' && alone ? this.t.you : this.t.names[figureOf(sides[p], p)];
+    return sides[p].kind === 'human' && sides.filter((s) => s.kind === 'human').length === 1;
+  }
+
+  private name(p: Player): string {
+    return this.isYou(p) ? this.t.you : this.t.names[figureOf(this.record!.sides[p], p)];
   }
 
   private refresh(): void {
@@ -208,7 +235,7 @@ export class Hud {
       el.classList.toggle('active', mine);
       el.style.setProperty('--coat', this.skin.palette[s.current[p]]!);
       part.name.textContent = this.name(p);
-      part.first.textContent = record.first === p ? t.firstMark : '';
+      part.first.textContent = record.first !== p ? '' : this.isYou(p) ? t.youFirstMark : t.firstMark;
       part.score.textContent = String(s.score[p]);
       part.left.textContent = this.outcome === null ? t.left(Math.max(0, need - s.score[p])) : '';
       const gain = mine && this.preview ? this.preview.result.captured.length + this.preview.result.enclosed.length : null;
@@ -271,7 +298,7 @@ export class Hud {
     this.refusal = setTimeout(() => this.refresh(), 1200);
   }
 
-  private showLot(first: Player): void {
+  private showLot(first: Player, drawn: boolean): void {
     const s = this.state!;
     const [a, b] = [0, 1].map((p) => this.skin.palette[s.current[p as Player]]!) as [string, string];
     const face = (p: Player): HTMLCanvasElement => {
@@ -287,14 +314,12 @@ export class Hud {
     };
     const token = h('div.token', { style: `--a:${a};--b:${b}` }, h('i.a', null, face(0)), h('i.b', null, face(1)));
     token.classList.add(first === 0 ? 'to-a' : 'to-b');
-    const caption = h('div.lot-text', null, this.t.lot);
-    const single = this.record!.sides.filter((x) => x.kind === 'human').length === 1;
+    token.classList.toggle('settled', !drawn);
+    const verdict = this.isYou(first) ? this.t.youFirst : this.t.first(this.name(first));
+    const caption = h('div.lot-text', null, drawn ? this.t.lot : verdict);
     this.lot.replaceChildren(token, caption);
     this.lot.hidden = false;
-    setTimeout(() => {
-      caption.textContent = single && this.record!.sides[first].kind === 'human' ? this.t.youFirst : this.t.first(this.name(first));
-      caption.classList.add('decided');
-    }, 640);
+    if (drawn) setTimeout(() => (caption.textContent = verdict), 640);
   }
 
   private showResult(): void {

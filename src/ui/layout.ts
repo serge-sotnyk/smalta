@@ -4,12 +4,14 @@
 //
 //  portrait          wide                        low (a phone on its side)
 //  ┌─────────────┐   ┌────┬─┬──────────┬────┐   ┌────┬─┬────────┬─────┐
-//  │1 info   menu│   │ 1  │s│          │menu│   │ 1  │s│        │ pal │
+//  │1 info   menu│   │ 1  │s│          │♪ ≡ │   │ 1  │s│        │ pal │
 //  │────score────│   │info│c│  board   │    │   │info│c│ board  │ ette│
 //  │    board    │   │    │o│          │info│   │    │o│        │─────│
-//  │         info 2│ │    │r├──────────┤ 2  │   │menu│r│        │inf 2│
+//  │♪      info 2│   │    │r├──────────┤ 2  │   │≡ ♪ │r│        │inf 2│
 //  │   palette   │   │    │e│ palette  │    │   └────┴─┴────────┴─────┘
 //  └─────────────┘   └────┴─┴──────────┴────┘
+//
+//  ≡ the menu, ♪ the switches of the music and of the effects.
 //
 // Player 1 always stands by the board's top left corner and player 2 by the
 // bottom right one, and the score strip fills from the same two sides.
@@ -33,6 +35,8 @@ export interface Layout {
   score: Rect & { vertical: boolean };
   palette: Rect & { columns: number };
   menu: Rect;
+  /** The switches of the music and of the effects. */
+  sound: [Rect, Rect];
 }
 
 export interface Insets {
@@ -80,6 +84,10 @@ export function computeLayout(width: number, height: number, colors: number, o: 
     const yBoard = Math.floor(yStrip + strip + g);
     const y1 = yBoard + board + g;
     const yPalette = y1 + actor + g + spare;
+    // The switches stand across from the second figure, where the first one has the menu.
+    const mute = Math.min(menu, actor);
+    const xInfo = x + 2 * mute + 6 + g;
+    const yMute = y1 + (actor - mute) / 2;
     return {
       kind, width, height,
       unit: clamp(Math.min(width * 0.043, height * 0.022), 13, 24),
@@ -87,11 +95,12 @@ export function computeLayout(width: number, height: number, colors: number, o: 
       actors: [{ x, y: y0, w: actor, h: actor }, { x: x + board - actor, y: y1, w: actor, h: actor }],
       info: [
         { x: x + actor + g, y: y0, w: board - actor - menu - 2 * g, h: actor },
-        { x, y: y1, w: board - actor - g, h: actor },
+        { x: xInfo, y: y1, w: x + board - actor - g - xInfo, h: actor },
       ],
       score: { x, y: yStrip, w: board, h: strip, vertical: false },
       palette: { x, y: yPalette, w: board, h: palette, columns: colors },
       menu: { x: x + board - menu, y: y0, w: menu, h: menu },
+      sound: [{ x, y: yMute, w: mute, h: mute }, { x: x + mute + 6, y: yMute, w: mute, h: mute }],
     };
   }
 
@@ -106,6 +115,7 @@ export function computeLayout(width: number, height: number, colors: number, o: 
     const x = Math.floor(xStrip + strip + g);
     const xRight = x + board + g;
     const menu = 44;
+    const mute = Math.min(menu, (side - menu - 2 * 4) / 2);
     const actor0 = Math.min(side, h * 0.44, 150);
     const actor1 = Math.min(side * 0.56, h * 0.3, 110);
     return {
@@ -123,6 +133,10 @@ export function computeLayout(width: number, height: number, colors: number, o: 
       score: { x: xStrip, y, w: strip, h: board, vertical: true },
       palette: { x: xRight, y: top, w: side, h: h - actor1 - g, columns: 2 },
       menu: { x: left, y: bottom - menu, w: menu, h: menu },
+      sound: [
+        { x: left + menu + 4, y: bottom - (menu + mute) / 2, w: mute, h: mute },
+        { x: left + menu + mute + 8, y: bottom - (menu + mute) / 2, w: mute, h: mute },
+      ],
     };
   }
 
@@ -139,6 +153,7 @@ export function computeLayout(width: number, height: number, colors: number, o: 
   const sideRight = right - xRight;
   const actor = Math.min(side, h * 0.42, 360);
   const menu = tv ? clamp(height * 0.075, 40, 80) : clamp(height * 0.062, 44, 60);
+  const mute = Math.min(menu, (sideRight - menu - 2 * 6) / 2);
   const wide = Math.min(w, Math.max(board, colors * palette * 0.86));
   return {
     kind, width, height,
@@ -155,5 +170,9 @@ export function computeLayout(width: number, height: number, colors: number, o: 
     score: { x: xStrip, y, w: strip, h: board, vertical: true },
     palette: { x: (left + right - wide) / 2, y: y + board + g, w: wide, h: palette, columns: colors },
     menu: { x: right - menu, y: top, w: menu, h: menu },
+    sound: [
+      { x: right - menu - 2 * mute - 12, y: top, w: mute, h: mute },
+      { x: right - menu - mute - 6, y: top, w: mute, h: mute },
+    ],
   };
 }

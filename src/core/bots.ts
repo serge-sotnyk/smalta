@@ -88,21 +88,16 @@ const prospects: Evaluate = (s, p) => {
   return value;
 };
 
-const finish = search(3, lead);
+type Goal = (x: number, y: number, n: number, p: Player) => boolean;
+const centre: Goal = (x, y, n) => x >= (n >> 1) - 1 && x <= n >> 1 && y >= (n >> 1) - 1 && y <= n >> 1;
+const farEdge = (p: Player, n: number): number => (p === 0 ? n - 1 : 0);
 
-/** Race to the centre, then to the two far edges to cut the side corners off, then fight for what is left. */
-const cutter: Bot = (s, rng) => {
+/** Races to one goal after another, then goes on as `finish`. */
+const race = (goals: readonly Goal[], finish: Bot): Bot => (s, rng) => {
   const { n, turn: p } = s;
-  const mid = n >> 1;
-  const far = p === 0 ? n - 1 : 0;
-  const goals: ((x: number, y: number) => boolean)[] = [
-    (x, y) => x >= mid - 1 && x <= mid && y >= mid - 1 && y <= mid,
-    (x) => x === far,
-    (_, y) => y === far,
-  ];
   for (const goal of goals) {
     const target: number[] = [];
-    for (let i = 0; i < n * n; i++) if (goal(i % n, Math.floor(i / n))) target.push(i);
+    for (let i = 0; i < n * n; i++) if (goal(i % n, Math.floor(i / n), n, p)) target.push(i);
     if (target.some((i) => s.owner[i] === p + 1)) continue;
     let best = { distance: 999, value: -1, color: -1 };
     for (const c of legalColors(s)) {
@@ -119,7 +114,10 @@ const cutter: Bot = (s, rng) => {
   return finish(s, rng);
 };
 
-/** From the weakest to the strongest. */
+/** To the centre, then to the two far edges to cut the side corners off, then fight for what is left. */
+const cutter = race([centre, (x, _, n, p) => x === farEdge(p, n), (_, y, n, p) => y === farEdge(p, n)], search(3, lead));
+
+/** The ways of thinking; `levels.ts` makes the opponents out of them. */
 export const BOTS = {
   random,
   greedy,
@@ -127,4 +125,8 @@ export const BOTS = {
   cutter,
   influence: search(1, influence),
   influence3: search(3, influence),
+  influence4: search(4, influence),
+  influence5: search(5, influence),
+  /** For a small board, where the corners are not worth cutting off: only the centre, then a long look ahead. */
+  sprinter: race([centre], search(6, lead)),
 } satisfies Record<string, Bot>;

@@ -138,7 +138,7 @@ export class Sound {
         this.hush();
         break;
       case 'lot':
-        this.play(lots());
+        if (e.drawn) this.play(lots());
         break;
       case 'turn':
         this.lastTurn = now;

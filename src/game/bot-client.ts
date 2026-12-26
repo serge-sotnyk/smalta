@@ -3,7 +3,7 @@
 // is not there in time (a TV is many times slower than a computer).
 
 import type { GameState } from '../core/engine.ts';
-import type { BotLevel } from '../core/record.ts';
+import type { BotLevel } from '../core/levels.ts';
 import type { BotPlayer } from './match.ts';
 import { solve, type BotReply, type BotRequest } from './bot-solve.ts';
 

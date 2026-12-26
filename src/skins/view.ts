@@ -300,7 +300,7 @@ export abstract class View {
         this.begin(e.state, [figureOf(e.record.sides[0], 0), figureOf(e.record.sides[1], 1)], !e.resumed);
         break;
       case 'lot':
-        this.later(700, () => this.actors?.[e.first].react('joy', 550));
+        this.later(e.drawn ? 700 : 200, () => this.actors?.[e.first].react('joy', 550));
         break;
       case 'turn':
         this.turnOf = e.player;
