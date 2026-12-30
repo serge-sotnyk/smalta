@@ -108,6 +108,8 @@ numbers of a desktop browser, even throttled, say nothing about a TV: its proces
   reachable group shows that group instead of only hiding the first.
 - With a remote the capture of the chosen colour is shown by itself once the other player's move has settled, and OK
   without anything shown first shows. So no move is made blindly.
+- A mouse that already rests on the next tile (or colour) when the turn comes shows its capture in the same way. The
+  browser says nothing about a mouse that does not move, so the app remembers where it was last seen.
 - Presses in the first 0.22 s of a person's turn are ignored: they were meant for the turn before (two people with one
   remote).
 - A bot's move comes 0.8 s after the person's (the task asks for at least 0.5 s): the wave of the person's move takes up

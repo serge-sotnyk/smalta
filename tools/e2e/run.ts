@@ -189,6 +189,36 @@ const scenarios: Scenario[] = [
     g.check(!(await g.state()).over, 'a new game does not start');
   }],
 
+  // The mouse already waits over the next tile while the other player moves: the tile lights up without another movement.
+  ['still-mouse', { viewport: { width: 1366, height: 768 }, query: '?seed=7&n=8&colors=7', settings: { ...quick, version: 2, first: 'me' } }, async (g) => {
+    await g.page.click('.button.play');
+    const shown = (): Promise<string> => g.page.evaluate(() => {
+      const lit = document.querySelector('.layer.hint')!.classList.contains('on');
+      return `${[...document.querySelectorAll('.stone .plus')].map((e) => e.textContent || '-').join('')}${lit ? ' lit' : ''}`;
+    });
+    const box = (await g.page.locator('.board-touch').boundingBox())!;
+    const tile = (x: number, y: number) => [box.x + ((x + 0.5) * box.width) / 8, box.y + ((y + 0.5) * box.height) / 8] as const;
+    const seen = { board: 0, palette: 0 };
+    for (let i = 0; i < 4 && (await g.turn()); i++) {
+      const where = i % 2 ? 'palette' : 'board';
+      await g.page.locator('.stone').nth(await hoverBest(g)).click();
+      // Straight to the next place, before the answer, and no movement after that.
+      const legal = (await g.state()).legal;
+      const [x, y] = where === 'board' ? tile(1 + (i >> 1), 1 + (i >> 1)) : await g.page.locator('.stone').nth(legal.indexOf(true)).boundingBox().then((b) => [b!.x + b!.width / 2, b!.y + b!.height / 2] as const);
+      await g.page.mouse.move(x, y);
+      if (!(await g.turn())) break;
+      await g.wait(900);
+      const still = await shown();
+      if (i < 2) await g.shot(where);
+      await g.page.mouse.move(x + 2, y + 1);
+      await g.wait(60);
+      const nudged = await shown();
+      g.check(still === nudged, `${where}, move ${i + 1}: "${still}" under a still mouse, "${nudged}" after a small movement`);
+      if (nudged.includes('lit')) seen[where]++;
+    }
+    g.check(seen.board > 0 && seen.palette > 0, `the mouse never waited over something to take: ${JSON.stringify(seen)}`);
+  }],
+
   ['touch', { viewport: { width: 360, height: 740 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, settings: { ...quick, skin: 'paper' } }, async (g) => {
     await g.page.tap('.button.play');
     await g.turn();

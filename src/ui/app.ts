@@ -23,6 +23,7 @@ import { computeLayout, screenKind, type Insets, type Layout } from './layout.ts
 import { action, choice, line, navigable, navigate, toggle, volume } from './widgets.ts';
 
 type Panel = 'home' | 'settings' | 'rules' | 'pause';
+type Point = Pick<MouseEvent, 'clientX' | 'clientY'>;
 
 /** Watching two bots: pause between moves and speed of the animations for each pace. */
 const PACE: Record<Pace, { pause: number; tempo: number }> = {
@@ -53,6 +54,7 @@ export class App {
   private cursor = 0;
   private keys = television; // the last input was a key or a remote
   private lastPointer = 'mouse';
+  private mouse: Point | null = null; // where the mouse rests; null: outside the page, or a finger was used last
   private tapped = false; // the preview comes from a tap on the board
   private homeActors: Actor[] = [];
   private homeRaf = 0;
@@ -214,17 +216,22 @@ export class App {
     }
   }
 
-  /** With keys or a remote the cursor waits on a colour that can be taken, its capture shown. */
+  /**
+   * With keys or a remote the cursor waits on a colour that can be taken, its capture shown.
+   * A mouse may be waiting over the next tile already: a new turn shows its capture without another movement.
+   */
   private offerCursor(p: Player): void {
     const { match } = this;
     if (!match) return;
     if (!match.legal(this.cursor)) this.moveCursor(1, false);
     this.hud.setCursor(this.keys ? this.cursor : null);
-    if (!this.keys) return;
+    if (!this.keys && !this.mouse) return;
     const turn = match.record.moves.length;
     setTimeout(() => {
       // After the other player's move has been shown, unless something else happened meanwhile.
-      if (this.match === match && match.humanTurn && match.state.turn === p && match.record.moves.length === turn && this.keys) match.preview(this.cursor);
+      if (this.match !== match || !match.humanTurn || match.state.turn !== p || match.record.moves.length !== turn) return;
+      if (this.keys) match.preview(this.cursor);
+      else if (this.mouse) match.preview(this.colorUnder(this.mouse));
     }, turn === 0 ? 100 : 650);
   }
 
@@ -489,6 +496,12 @@ export class App {
       this.usePointer();
       press();
     }, true);
+    const follow = (e: PointerEvent): void => {
+      this.mouse = e.pointerType === 'mouse' ? { clientX: e.clientX, clientY: e.clientY } : null;
+    };
+    addEventListener('pointermove', follow, true);
+    addEventListener('pointerdown', follow, true);
+    document.documentElement.addEventListener('pointerleave', () => (this.mouse = null));
     addEventListener('pointerup', press, true);
     addEventListener('contextmenu', (e) => e.preventDefault());
     // A game played in another tab changes what "Continue" means here.
@@ -498,6 +511,7 @@ export class App {
     // A game of two bots waits for its viewer.
     document.addEventListener('visibilitychange', () => {
       const { match } = this;
+      if (document.hidden) this.mouse = null; // it goes on to other windows unseen
       if (!match) return;
       match.setPaused(document.hidden || this.held || this.stack.length > 0);
       if (match.humanTurn) this.offerCursor(match.state.turn);
@@ -551,7 +565,15 @@ export class App {
     this.hud.setCursor(null);
   }
 
-  private groupAt(e: MouseEvent) {
+  /** The colour that the board or the palette offers at this point of the page. */
+  private colorUnder(at: Point): number | null {
+    const top = document.elementFromPoint(at.clientX, at.clientY);
+    const stone = top?.closest<HTMLElement>('.stone');
+    if (stone) return Number(stone.dataset.color);
+    return top === this.hud.board ? (this.groupAt(at)?.color ?? null) : null;
+  }
+
+  private groupAt(e: Point) {
     const { match, view } = this;
     if (!match || !view || !match.humanTurn) return null;
     const group = reachableGroup(match.state, match.state.turn, view.cellAt(e.clientX, e.clientY));
